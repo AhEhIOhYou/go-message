@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -11,6 +10,8 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	"github.com/AhEhIOhYou/go-message/internal/httpapi"
 )
 
 func main() {
@@ -29,12 +30,9 @@ func run(logger *slog.Logger) error {
 	)
 	defer stop()
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", healthz)
-
 	server := &http.Server{
 		Addr:    ":8071",
-		Handler: mux,
+		Handler: httpapi.NewRouter(logger),
 	}
 
 	serverErr := make(chan error, 1)
@@ -65,13 +63,4 @@ func run(logger *slog.Logger) error {
 	logger.Info("api stopped gracefully")
 
 	return nil
-}
-
-func healthz(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-
-	_ = json.NewEncoder(w).Encode(map[string]string{
-		"status": "ok",
-	})
 }
