@@ -27,6 +27,18 @@ func (db databaseStub) Ping(context.Context) error {
 	return db.err
 }
 
+type waitingDatabase struct {
+	err error
+}
+
+func (db *waitingDatabase) Ping(ctx context.Context) error {
+	<-ctx.Done()
+
+	db.err = ctx.Err()
+
+	return db.err
+}
+
 func TestHealthz(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	response := httptest.NewRecorder()
@@ -119,5 +131,64 @@ func TestReadyz(t *testing.T) {
 				)
 			}
 		})
+	}
+}
+
+func TestReadyzDatabaseTimeout(t *testing.T) {
+	database := &waitingDatabase{}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	router := httpapi.NewRouter(logger, database)
+
+	request := httptest.NewRequest(http.MethodGet, "/readyz", nil)
+	response := httptest.NewRecorder()
+
+	router.ServeHTTP(response, request)
+
+	if !errors.Is(database.err, context.DeadlineExceeded) {
+		t.Fatalf(
+			"database error = %v, want deadline exceeded",
+			database.err,
+		)
+	}
+
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf(
+			"status = %d, want %d",
+			response.Code,
+			http.StatusServiceUnavailable,
+		)
+	}
+}
+
+func TestReadyzRequestCanceled(t *testing.T) {
+	database := &waitingDatabase{}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	router := httpapi.NewRouter(logger, database)
+
+	requestCtx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	request := httptest.NewRequest(http.MethodGet, "/readyz", nil)
+	request = request.WithContext(requestCtx)
+
+	response := httptest.NewRecorder()
+
+	cancel()
+
+	router.ServeHTTP(response, request)
+
+	if !errors.Is(database.err, context.Canceled) {
+		t.Fatalf(
+			"database error = %v, want context canceled",
+			database.err,
+		)
+	}
+
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf(
+			"status = %d, want %d",
+			response.Code,
+			http.StatusServiceUnavailable,
+		)
 	}
 }
