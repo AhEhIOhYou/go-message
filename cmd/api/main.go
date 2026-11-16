@@ -11,7 +11,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/AhEhIOhYou/go-message/internal/config"
 	"github.com/AhEhIOhYou/go-message/internal/httpapi"
+	"github.com/AhEhIOhYou/go-message/internal/postgres"
 )
 
 func main() {
@@ -30,9 +32,23 @@ func run(logger *slog.Logger) error {
 	)
 	defer stop()
 
+	config, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("load config: %w", err)
+	}
+
+	startupCtx, cancelStartup := context.WithTimeout(ctx, 5*time.Second)
+	defer cancelStartup()
+
+	pool, err := postgres.NewPool(startupCtx, config.DatabaseURL)
+	if err != nil {
+		return fmt.Errorf("connect to PostgreSQL: %w", err)
+	}
+	defer pool.Close()
+
 	server := &http.Server{
-		Addr:    ":8071",
-		Handler: httpapi.NewRouter(logger),
+		Addr:    config.HTTPAddr,
+		Handler: httpapi.NewRouter(logger, pool),
 	}
 
 	serverErr := make(chan error, 1)

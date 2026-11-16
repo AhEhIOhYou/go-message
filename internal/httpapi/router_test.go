@@ -1,7 +1,9 @@
 package httpapi_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -11,12 +13,27 @@ import (
 	"github.com/AhEhIOhYou/go-message/internal/httpapi"
 )
 
+type healthyDatabase struct{}
+
+func (healthyDatabase) Ping(context.Context) error {
+	return nil
+}
+
+type databaseStub struct {
+	err error
+}
+
+func (db databaseStub) Ping(context.Context) error {
+	return db.err
+}
+
 func TestHealthz(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	response := httptest.NewRecorder()
 
 	router := httpapi.NewRouter(
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
+		healthyDatabase{},
 	)
 	router.ServeHTTP(response, request)
 
@@ -41,5 +58,66 @@ func TestHealthz(t *testing.T) {
 
 	if body.Status != "ok" {
 		t.Fatalf("status body field = %q, want %q", body.Status, "ok")
+	}
+}
+
+func TestReadyz(t *testing.T) {
+	tests := []struct {
+		name        string
+		databaseErr error
+		wantStatus  int
+		wantBody    string
+	}{
+		{
+			name:       "database available",
+			wantStatus: http.StatusOK,
+			wantBody:   "ready",
+		},
+		{
+			name:        "database unavailable",
+			databaseErr: errors.New("connection refused"),
+			wantStatus:  http.StatusServiceUnavailable,
+			wantBody:    "unavailable",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+			database := databaseStub{err: tt.databaseErr}
+			router := httpapi.NewRouter(logger, database)
+
+			request := httptest.NewRequest(http.MethodGet, "/readyz", nil)
+			response := httptest.NewRecorder()
+
+			router.ServeHTTP(response, request)
+
+			result := response.Result()
+			defer result.Body.Close()
+
+			if result.StatusCode != tt.wantStatus {
+				t.Fatalf(
+					"status = %d, want %d",
+					result.StatusCode,
+					tt.wantStatus,
+				)
+			}
+
+			var body struct {
+				Status string `json:"status"`
+			}
+
+			if err := json.NewDecoder(result.Body).Decode(&body); err != nil {
+				t.Fatalf("decode response: %v", err)
+			}
+
+			if body.Status != tt.wantBody {
+				t.Fatalf(
+					"body status = %q, want %q",
+					body.Status,
+					tt.wantBody,
+				)
+			}
+		})
 	}
 }
