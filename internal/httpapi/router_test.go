@@ -11,7 +11,9 @@ import (
 	"testing"
 
 	"github.com/AhEhIOhYou/go-message/internal/auth"
+	"github.com/AhEhIOhYou/go-message/internal/chats"
 	"github.com/AhEhIOhYou/go-message/internal/httpapi"
+	"github.com/AhEhIOhYou/go-message/internal/messages"
 )
 
 type healthyDatabase struct{}
@@ -53,13 +55,7 @@ func TestHealthz(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	response := httptest.NewRecorder()
 
-	router := httpapi.NewRouter(
-		slog.New(slog.NewTextHandler(io.Discard, nil)),
-		healthyDatabase{},
-		unusedRegistrar{},
-		unusedAuthenticator{},
-		unusedTokens{},
-	)
+	router := newTestRouter(t, httpapi.Dependencies{})
 	router.ServeHTTP(response, request)
 
 	result := response.Result()
@@ -110,7 +106,10 @@ func TestReadyz(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 			database := databaseStub{err: tt.databaseErr}
-			router := httpapi.NewRouter(logger, database, unusedRegistrar{}, unusedAuthenticator{}, unusedTokens{})
+			router := newTestRouter(t, httpapi.Dependencies{
+				Logger:   logger,
+				Database: database,
+			})
 
 			request := httptest.NewRequest(http.MethodGet, "/readyz", nil)
 			response := httptest.NewRecorder()
@@ -150,7 +149,10 @@ func TestReadyz(t *testing.T) {
 func TestReadyzDatabaseTimeout(t *testing.T) {
 	database := &waitingDatabase{}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	router := httpapi.NewRouter(logger, database, unusedRegistrar{}, unusedAuthenticator{}, unusedTokens{})
+	router := newTestRouter(t, httpapi.Dependencies{
+		Logger:   logger,
+		Database: database,
+	})
 
 	request := httptest.NewRequest(http.MethodGet, "/readyz", nil)
 	response := httptest.NewRecorder()
@@ -176,7 +178,10 @@ func TestReadyzDatabaseTimeout(t *testing.T) {
 func TestReadyzRequestCanceled(t *testing.T) {
 	database := &waitingDatabase{}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	router := httpapi.NewRouter(logger, database, unusedRegistrar{}, unusedAuthenticator{}, unusedTokens{})
+	router := newTestRouter(t, httpapi.Dependencies{
+		Logger:   logger,
+		Database: database,
+	})
 
 	requestCtx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -223,4 +228,80 @@ func (unusedTokens) Issue(string) (string, error) {
 
 func (unusedTokens) Parse(string) (string, error) {
 	panic("unexpected token parsing")
+}
+
+type unusedChatService struct{}
+
+func (unusedChatService) CreateGroup(
+	context.Context,
+	string,
+	string,
+) (chats.Chat, error) {
+	panic("unexpected chat creation")
+}
+func (unusedChatService) ListForUser(
+	context.Context,
+	string,
+) ([]chats.Chat, error) {
+	panic("unexpected chat list")
+}
+
+func (unusedChatService) OpenDirect(
+	context.Context,
+	string,
+	string,
+) (chats.Chat, error) {
+	panic("unexpected direct chat creation")
+}
+
+type unusedMessageService struct{}
+
+func (unusedMessageService) Send(
+	context.Context,
+	string,
+	string,
+	string,
+) (messages.Message, error) {
+	panic("unexpected message sending")
+}
+
+func (unusedMessageService) History(
+	context.Context,
+	string,
+	messages.HistoryQuery,
+) (messages.HistoryPage, error) {
+	panic("unexpected message history")
+}
+
+func newTestRouter(t *testing.T, deps httpapi.Dependencies) http.Handler {
+	t.Helper()
+
+	if deps.Logger == nil {
+		deps.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	if deps.Database == nil {
+		deps.Database = healthyDatabase{}
+	}
+	if deps.Registrar == nil {
+		deps.Registrar = unusedRegistrar{}
+	}
+	if deps.Authenticator == nil {
+		deps.Authenticator = unusedAuthenticator{}
+	}
+	if deps.Tokens == nil {
+		deps.Tokens = unusedTokens{}
+	}
+	if deps.Chats == nil {
+		deps.Chats = unusedChatService{}
+	}
+	if deps.Messages == nil {
+		deps.Messages = unusedMessageService{}
+	}
+
+	router, err := httpapi.NewRouter(deps)
+	if err != nil {
+		t.Fatalf("create test router: %v", err)
+	}
+
+	return router
 }

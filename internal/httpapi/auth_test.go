@@ -15,6 +15,7 @@ import (
 
 	"github.com/AhEhIOhYou/go-message/internal/auth"
 	"github.com/AhEhIOhYou/go-message/internal/httpapi"
+	"github.com/AhEhIOhYou/go-message/internal/httpapi/httpx"
 )
 
 type registrarFunc func(
@@ -44,6 +45,7 @@ func TestRegisterHTTPSuccess(t *testing.T) {
 	}
 
 	var receivedInput auth.RegisterInput
+	var receivedRequestID string
 	var calls int
 
 	registrar := registrarFunc(func(
@@ -52,6 +54,7 @@ func TestRegisterHTTPSuccess(t *testing.T) {
 	) (auth.User, error) {
 		calls++
 		receivedInput = input
+		receivedRequestID, _ = httpx.RequestID(ctx)
 
 		if _, ok := ctx.Deadline(); !ok {
 			t.Fatal("registration context has no deadline")
@@ -61,7 +64,10 @@ func TestRegisterHTTPSuccess(t *testing.T) {
 	})
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	router := httpapi.NewRouter(logger, healthyDatabase{}, registrar, unusedAuthenticator{}, unusedTokens{})
+	router := newTestRouter(t, httpapi.Dependencies{
+		Logger:    logger,
+		Registrar: registrar,
+	})
 
 	request := httptest.NewRequest(
 		http.MethodPost,
@@ -95,6 +101,9 @@ func TestRegisterHTTPSuccess(t *testing.T) {
 
 	if response.Header().Get("X-Request-ID") == "" {
 		t.Fatal("response has no request ID")
+	}
+	if receivedRequestID != response.Header().Get("X-Request-ID") {
+		t.Fatal("service context and response have different request IDs")
 	}
 
 	var body map[string]string
@@ -242,7 +251,10 @@ func TestRegisterHTTPFailures(t *testing.T) {
 			})
 
 			logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-			router := httpapi.NewRouter(logger, healthyDatabase{}, registrar, unusedAuthenticator{}, unusedTokens{})
+			router := newTestRouter(t, httpapi.Dependencies{
+				Logger:    logger,
+				Registrar: registrar,
+			})
 
 			request := httptest.NewRequest(
 				http.MethodPost,

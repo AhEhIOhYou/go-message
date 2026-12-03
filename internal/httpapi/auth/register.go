@@ -1,15 +1,15 @@
-package httpapi
+package authhttp
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
-	"mime"
 	"net/http"
 	"time"
 
 	"github.com/AhEhIOhYou/go-message/internal/auth"
+	"github.com/AhEhIOhYou/go-message/internal/httpapi/httpx"
 )
 
 type Registrar interface {
@@ -29,24 +29,11 @@ type registerResponse struct {
 	CreatedAt   time.Time `json:"created_at"`
 }
 
-type errorResponse struct {
-	Error string `json:"error"`
-}
-
-func register(logger *slog.Logger, service Registrar) http.HandlerFunc {
+func Register(logger *slog.Logger, service Registrar) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-		if err != nil || mediaType != "application/json" {
-			respondJSON(logger, w, r, http.StatusUnsupportedMediaType,
-				errorResponse{
-					Error: "Content-Type must be application/json",
-				})
-			return
-		}
-
 		var request registerRequest
 
-		if err := decodeJSON(w, r, &request); err != nil {
+		if err := httpx.DecodeJSON(w, r, &request); err != nil {
 			status := http.StatusBadRequest
 			message := "invalid JSON body"
 
@@ -56,7 +43,7 @@ func register(logger *slog.Logger, service Registrar) http.HandlerFunc {
 				message = "request body is too large"
 			}
 
-			respondJSON(logger, w, r, status, errorResponse{
+			httpx.RespondJSON(logger, w, r, status, httpx.ErrorResponse{
 				Error: message,
 			})
 
@@ -75,35 +62,35 @@ func register(logger *slog.Logger, service Registrar) http.HandlerFunc {
 		if err != nil {
 			switch {
 			case errors.Is(err, auth.ErrInvalidInput):
-				respondJSON(logger, w, r, http.StatusBadRequest,
-					errorResponse{Error: "invalid registration data"})
+				httpx.RespondJSON(logger, w, r, http.StatusBadRequest,
+					httpx.ErrorResponse{Error: "invalid registration data"})
 
 			case errors.Is(err, auth.ErrEmailTaken):
-				respondJSON(logger, w, r, http.StatusConflict,
-					errorResponse{Error: "email already taken"})
+				httpx.RespondJSON(logger, w, r, http.StatusConflict,
+					httpx.ErrorResponse{Error: "email already taken"})
 
 			case errors.Is(err, context.Canceled):
 				return
 
 			case errors.Is(err, context.DeadlineExceeded):
-				respondJSON(logger, w, r, http.StatusServiceUnavailable,
-					errorResponse{Error: "registration temporarily unavailable"})
+				httpx.RespondJSON(logger, w, r, http.StatusServiceUnavailable,
+					httpx.ErrorResponse{Error: "registration temporarily unavailable"})
 
 			default:
-				requestID, _ := requestIDFromContext(r.Context())
+				requestID, _ := httpx.RequestID(r.Context())
 				logger.Error("registration failed",
 					"request_id", requestID,
 					"error_type", fmt.Sprintf("%T", err),
 				)
 
-				respondJSON(logger, w, r, http.StatusInternalServerError,
-					errorResponse{Error: "internal server error"})
+				httpx.RespondJSON(logger, w, r, http.StatusInternalServerError,
+					httpx.ErrorResponse{Error: "internal server error"})
 			}
 
 			return
 		}
 
-		respondJSON(logger, w, r, http.StatusCreated,
+		httpx.RespondJSON(logger, w, r, http.StatusCreated,
 			registerResponse{
 				ID:          user.ID,
 				Email:       user.Email,

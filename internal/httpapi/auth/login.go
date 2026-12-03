@@ -1,15 +1,15 @@
-package httpapi
+package authhttp
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
-	"mime"
 	"net/http"
 	"time"
 
 	"github.com/AhEhIOhYou/go-message/internal/auth"
+	"github.com/AhEhIOhYou/go-message/internal/httpapi/httpx"
 )
 
 type Authenticator interface {
@@ -31,7 +31,7 @@ type loginResponse struct {
 	TokenType   string `json:"token_type"`
 }
 
-func login(
+func Login(
 	logger *slog.Logger,
 	service Authenticator,
 	tokens TokenService,
@@ -39,17 +39,8 @@ func login(
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 
-		mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-		if err != nil || mediaType != "application/json" {
-			respondJSON(logger, w, r, http.StatusUnsupportedMediaType,
-				errorResponse{
-					Error: "Content-Type must be application/json",
-				})
-			return
-		}
-
 		var request loginRequest
-		if err := decodeJSON(w, r, &request); err != nil {
+		if err := httpx.DecodeJSON(w, r, &request); err != nil {
 			status := http.StatusBadRequest
 			message := "invalid JSON body"
 
@@ -59,7 +50,7 @@ func login(
 				message = "request body is too large"
 			}
 
-			respondJSON(logger, w, r, status, errorResponse{Error: message})
+			httpx.RespondJSON(logger, w, r, status, httpx.ErrorResponse{Error: message})
 			return
 		}
 
@@ -74,20 +65,20 @@ func login(
 		if err != nil {
 			switch {
 			case errors.Is(err, auth.ErrInvalidCredentials):
-				respondJSON(logger, w, r, http.StatusUnauthorized,
-					errorResponse{Error: "invalid email or password"})
+				httpx.RespondJSON(logger, w, r, http.StatusUnauthorized,
+					httpx.ErrorResponse{Error: "invalid email or password"})
 
 			case errors.Is(err, context.Canceled):
 				return
 
 			case errors.Is(err, context.DeadlineExceeded):
-				respondJSON(logger, w, r, http.StatusServiceUnavailable,
-					errorResponse{Error: "login temporarily unavailable"})
+				httpx.RespondJSON(logger, w, r, http.StatusServiceUnavailable,
+					httpx.ErrorResponse{Error: "login temporarily unavailable"})
 
 			default:
 				logLoginError(logger, r, err)
-				respondJSON(logger, w, r, http.StatusInternalServerError,
-					errorResponse{Error: "internal server error"})
+				httpx.RespondJSON(logger, w, r, http.StatusInternalServerError,
+					httpx.ErrorResponse{Error: "internal server error"})
 			}
 
 			return
@@ -96,12 +87,12 @@ func login(
 		accessToken, err := tokens.Issue(user.ID)
 		if err != nil {
 			logLoginError(logger, r, err)
-			respondJSON(logger, w, r, http.StatusInternalServerError,
-				errorResponse{Error: "internal server error"})
+			httpx.RespondJSON(logger, w, r, http.StatusInternalServerError,
+				httpx.ErrorResponse{Error: "internal server error"})
 			return
 		}
 
-		respondJSON(logger, w, r, http.StatusOK, loginResponse{
+		httpx.RespondJSON(logger, w, r, http.StatusOK, loginResponse{
 			AccessToken: accessToken,
 			TokenType:   "Bearer",
 		})
@@ -109,7 +100,7 @@ func login(
 }
 
 func logLoginError(logger *slog.Logger, r *http.Request, err error) {
-	requestID, _ := requestIDFromContext(r.Context())
+	requestID, _ := httpx.RequestID(r.Context())
 
 	logger.Error("login failed",
 		"request_id", requestID,

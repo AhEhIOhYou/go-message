@@ -1,63 +1,66 @@
 package httpapi
 
 import (
-	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 
-	"context"
-	"time"
+	authhttp "github.com/AhEhIOhYou/go-message/internal/httpapi/auth"
+	chatshttp "github.com/AhEhIOhYou/go-message/internal/httpapi/chats"
+	messageshttp "github.com/AhEhIOhYou/go-message/internal/httpapi/messages"
 )
 
-type Pinger interface {
-	Ping(context.Context) error
+type Dependencies struct {
+	Logger        *slog.Logger
+	Database      Pinger
+	Registrar     authhttp.Registrar
+	Authenticator authhttp.Authenticator
+	Tokens        authhttp.TokenService
+	Chats         chatshttp.ChatService
+	Messages      messageshttp.MessageService
 }
 
-func NewRouter(
-	logger *slog.Logger,
-	database Pinger,
-	registrar Registrar,
-	authenticator Authenticator,
-	tokens TokenService,
-) http.Handler {
+func NewRouter(deps Dependencies) (http.Handler, error) {
+	if deps.Logger == nil ||
+		deps.Database == nil ||
+		deps.Registrar == nil ||
+		deps.Authenticator == nil ||
+		deps.Tokens == nil ||
+		deps.Chats == nil ||
+		deps.Messages == nil {
+		return nil, errors.New("httpapi: router dependencies are incomplete")
+	}
+
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("GET /healthz", healthz)
-	mux.HandleFunc("GET /readyz", readyz(database))
-
-	mux.HandleFunc("POST /auth/register", register(logger, registrar))
-	mux.HandleFunc("POST /auth/login", login(logger, authenticator, tokens))
-
-	mux.Handle("GET /me", requireAuth(logger, tokens, me(logger)))
-
-	return withRequestID(withAccessLog(logger, mux))
-}
-
-func healthz(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-
-	_ = json.NewEncoder(w).Encode(map[string]string{
-		"status": "ok",
-	})
-}
-
-func readyz(database Pinger) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
-		defer cancel()
-
-		status := http.StatusOK
-		body := map[string]string{"status": "ready"}
-
-		if err := database.Ping(ctx); err != nil {
-			status = http.StatusServiceUnavailable
-			body["status"] = "unavailable"
-		}
-
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(status)
-
-		_ = json.NewEncoder(w).Encode(body)
+	jsonBody := func(handler http.Handler) http.Handler {
+		return requireJSON(deps.Logger, handler)
 	}
+	protected := func(handler http.Handler) http.Handler {
+		return requireAuth(deps.Logger, deps.Tokens, handler)
+	}
+	protectedJSON := func(handler http.Handler) http.Handler {
+		return protected(jsonBody(handler))
+	}
+
+	mux.HandleFunc("GET /healthz", healthz)
+	mux.HandleFunc("GET /readyz", readyz(deps.Database))
+
+	mux.Handle("POST /auth/register", jsonBody(authhttp.Register(deps.Logger, deps.Registrar)))
+	mux.Handle("POST /auth/login", jsonBody(authhttp.Login(deps.Logger, deps.Authenticator, deps.Tokens)))
+	mux.Handle("GET /me", protected(authhttp.Me(deps.Logger)))
+
+	mux.Handle("POST /chats/groups", protectedJSON(chatshttp.CreateGroup(deps.Logger, deps.Chats)))
+	mux.Handle("POST /chats/direct", protectedJSON(chatshttp.OpenDirect(deps.Logger, deps.Chats)))
+	mux.Handle("GET /chats", protected(chatshttp.ListChats(deps.Logger, deps.Chats)))
+
+	mux.Handle(
+		"POST /chats/{chatID}/messages",
+		protectedJSON(messageshttp.SendMessage(deps.Logger, deps.Messages)))
+	mux.Handle(
+		"GET /chats/{chatID}/messages",
+		protected(messageshttp.History(deps.Logger, deps.Messages)),
+	)
+
+	return withRequestID(withAccessLog(deps.Logger, mux)), nil
 }

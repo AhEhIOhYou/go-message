@@ -1,17 +1,16 @@
 package httpapi
 
 import (
-	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/AhEhIOhYou/go-message/internal/httpapi/httpx"
 )
 
 const requestIDHEader = "X-Request-ID"
-
-type requestIDContextKey struct{}
 
 func withRequestID(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -21,22 +20,12 @@ func withRequestID(next http.Handler) http.Handler {
 			return
 		}
 
-		ctx := context.WithValue(
-			r.Context(),
-			requestIDContextKey{},
-			requestID,
-		)
+		ctx := httpx.WithRequestID(r.Context(), requestID)
 
 		w.Header().Set(requestIDHEader, requestID)
 
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
-}
-
-func requestIDFromContext(ctx context.Context) (string, bool) {
-	requestID, ok := ctx.Value(requestIDContextKey{}).(string)
-
-	return requestID, ok
 }
 
 func newRequestID() (string, error) {
@@ -64,7 +53,7 @@ func withAccessLog(logger *slog.Logger, next http.Handler) http.Handler {
 
 		next.ServeHTTP(response, r)
 
-		requestID, _ := requestIDFromContext(r.Context())
+		requestID, _ := httpx.RequestID(r.Context())
 
 		logger.Info(
 			"request completed",

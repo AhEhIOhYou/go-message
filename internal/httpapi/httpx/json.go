@@ -1,4 +1,4 @@
-package httpapi
+package httpx
 
 import (
 	"encoding/json"
@@ -8,7 +8,7 @@ import (
 	"net/http"
 )
 
-func decodeJSON(w http.ResponseWriter, r *http.Request, target any) error {
+func DecodeJSON(w http.ResponseWriter, r *http.Request, target any) error {
 	r.Body = http.MaxBytesReader(w, r.Body, 16*1024)
 
 	decoder := json.NewDecoder(r.Body)
@@ -32,7 +32,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, target any) error {
 	return errors.New("request body must contain one JSON value")
 }
 
-func respondJSON(
+func RespondJSON(
 	logger *slog.Logger,
 	w http.ResponseWriter,
 	r *http.Request,
@@ -41,8 +41,8 @@ func respondJSON(
 ) {
 	data, err := json.Marshal(body)
 	if err != nil {
-		requestID, _ := requestIDFromContext(r.Context())
-		logger.Error("encode response failed", "request_id: ", requestID, "error: ", err)
+		requestID, _ := RequestID(r.Context())
+		logger.Error("encode response failed", "request_id", requestID, "error", err)
 
 		status = http.StatusInternalServerError
 		data = []byte(`{"error":"internal server error"}`)
@@ -52,7 +52,17 @@ func respondJSON(
 	w.WriteHeader(status)
 
 	if _, err := w.Write(data); err != nil {
-		requestID, _ := requestIDFromContext(r.Context())
-		logger.Warn("write response failed", "request_id: ", requestID, "error: ", err)
+		requestID, _ := RequestID(r.Context())
+		logger.Warn("write response failed", "request_id", requestID, "error", err)
 	}
+}
+
+type ErrorResponse struct {
+	Error string `json:"error"`
+}
+
+func Unauthorized(logger *slog.Logger, w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("WWW-Authenticate", "Bearer")
+	RespondJSON(logger, w, r, http.StatusUnauthorized,
+		ErrorResponse{Error: "authentication required"})
 }
