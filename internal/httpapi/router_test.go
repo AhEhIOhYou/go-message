@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/AhEhIOhYou/go-message/internal/auth"
 	"github.com/AhEhIOhYou/go-message/internal/httpapi"
 )
 
@@ -39,6 +40,15 @@ func (db *waitingDatabase) Ping(ctx context.Context) error {
 	return db.err
 }
 
+type unusedRegistrar struct{}
+
+func (unusedRegistrar) Register(
+	context.Context,
+	auth.RegisterInput,
+) (auth.User, error) {
+	panic("registration must not be called in health/readiness tests")
+}
+
 func TestHealthz(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	response := httptest.NewRecorder()
@@ -46,6 +56,9 @@ func TestHealthz(t *testing.T) {
 	router := httpapi.NewRouter(
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		healthyDatabase{},
+		unusedRegistrar{},
+		unusedAuthenticator{},
+		unusedTokens{},
 	)
 	router.ServeHTTP(response, request)
 
@@ -97,7 +110,7 @@ func TestReadyz(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 			database := databaseStub{err: tt.databaseErr}
-			router := httpapi.NewRouter(logger, database)
+			router := httpapi.NewRouter(logger, database, unusedRegistrar{}, unusedAuthenticator{}, unusedTokens{})
 
 			request := httptest.NewRequest(http.MethodGet, "/readyz", nil)
 			response := httptest.NewRecorder()
@@ -137,7 +150,7 @@ func TestReadyz(t *testing.T) {
 func TestReadyzDatabaseTimeout(t *testing.T) {
 	database := &waitingDatabase{}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	router := httpapi.NewRouter(logger, database)
+	router := httpapi.NewRouter(logger, database, unusedRegistrar{}, unusedAuthenticator{}, unusedTokens{})
 
 	request := httptest.NewRequest(http.MethodGet, "/readyz", nil)
 	response := httptest.NewRecorder()
@@ -163,7 +176,7 @@ func TestReadyzDatabaseTimeout(t *testing.T) {
 func TestReadyzRequestCanceled(t *testing.T) {
 	database := &waitingDatabase{}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	router := httpapi.NewRouter(logger, database)
+	router := httpapi.NewRouter(logger, database, unusedRegistrar{}, unusedAuthenticator{}, unusedTokens{})
 
 	requestCtx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -191,4 +204,23 @@ func TestReadyzRequestCanceled(t *testing.T) {
 			http.StatusServiceUnavailable,
 		)
 	}
+}
+
+type unusedAuthenticator struct{}
+
+func (unusedAuthenticator) Authenticate(
+	context.Context,
+	auth.LoginInput,
+) (auth.User, error) {
+	panic("unexpected authentication call")
+}
+
+type unusedTokens struct{}
+
+func (unusedTokens) Issue(string) (string, error) {
+	panic("unexpected token issue")
+}
+
+func (unusedTokens) Parse(string) (string, error) {
+	panic("unexpected token parsing")
 }

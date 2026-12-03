@@ -13,10 +13,22 @@ type Pinger interface {
 	Ping(context.Context) error
 }
 
-func NewRouter(logger *slog.Logger, database Pinger) http.Handler {
+func NewRouter(
+	logger *slog.Logger,
+	database Pinger,
+	registrar Registrar,
+	authenticator Authenticator,
+	tokens TokenService,
+) http.Handler {
 	mux := http.NewServeMux()
+
 	mux.HandleFunc("GET /healthz", healthz)
 	mux.HandleFunc("GET /readyz", readyz(database))
+
+	mux.HandleFunc("POST /auth/register", register(logger, registrar))
+	mux.HandleFunc("POST /auth/login", login(logger, authenticator, tokens))
+
+	mux.Handle("GET /me", requireAuth(logger, tokens, me(logger)))
 
 	return withRequestID(withAccessLog(logger, mux))
 }

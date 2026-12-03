@@ -14,6 +14,9 @@ import (
 	"github.com/AhEhIOhYou/go-message/internal/config"
 	"github.com/AhEhIOhYou/go-message/internal/httpapi"
 	"github.com/AhEhIOhYou/go-message/internal/postgres"
+
+	"github.com/AhEhIOhYou/go-message/internal/auth"
+	authpostgres "github.com/AhEhIOhYou/go-message/internal/auth/postgres"
 )
 
 func main() {
@@ -46,9 +49,22 @@ func run(logger *slog.Logger) error {
 	}
 	defer pool.Close()
 
+	users := authpostgres.NewUserRepository(pool)
+	hasher := auth.Argon2idHasher{}
+	authService := auth.NewService(users, hasher)
+	loginService, err := auth.NewLoginService(users, hasher)
+	if err != nil {
+		return fmt.Errorf("create login service: %w", err)
+	}
+
+	tokens, err := auth.NewJWT(config.JWTSecret, 15*time.Minute)
+	if err != nil {
+		return fmt.Errorf("configure JWT: %w", err)
+	}
+
 	server := &http.Server{
 		Addr:    config.HTTPAddr,
-		Handler: httpapi.NewRouter(logger, pool),
+		Handler: httpapi.NewRouter(logger, pool, authService, loginService, tokens),
 	}
 
 	serverErr := make(chan error, 1)

@@ -11,6 +11,7 @@ import (
 type Config struct {
 	DatabaseURL string
 	HTTPAddr    string
+	JWTSecret   string
 }
 
 func Load() (Config, error) {
@@ -21,6 +22,7 @@ func Load() (Config, error) {
 	config := Config{
 		DatabaseURL: os.Getenv("DATABASE_URL"),
 		HTTPAddr:    os.Getenv("HTTP_ADDR"),
+		JWTSecret:   os.Getenv("JWT_SECRET"),
 	}
 
 	if config.DatabaseURL == "" {
