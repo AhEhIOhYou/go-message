@@ -260,8 +260,8 @@ func (unusedMessageService) Send(
 	context.Context,
 	string,
 	string,
-	string,
-) (messages.Message, error) {
+	messages.SendInput,
+) (messages.SendResult, error) {
 	panic("unexpected message sending")
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/AhEhIOhYou/go-message/internal/messages"
 	"github.com/jackc/pgx/v5"
@@ -24,39 +25,116 @@ func (r *Repository) Create(
 	ctx context.Context,
 	authorID string,
 	chatID string,
-	body string,
-) (messages.Message, error) {
-	const query = `
-		INSERT INTO messages (chat_id, author_id, body) 
-		SELECT m.chat_id, m.user_id, $3
-		FROM chat_members as m
-		WHERE m.chat_id = $1::uuid AND m.user_id = $2::uuid
-		FOR KEY SHARE OF m
-		RETURNING 
-			id::text,
-			chat_id::text,
-			author_id::text,
-			body,
-			created_at
-	`
+	input messages.SendInput,
+) (messages.SendResult, error) {
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{
+		IsoLevel: pgx.ReadCommitted,
+	})
+	if err != nil {
+		return messages.SendResult{}, fmt.Errorf(
+			"begin message creation: %w", err,
+		)
+	}
 
+	defer func() {
+		cleanupCtx, cancel := context.WithTimeout(
+			context.Background(),
+			2*time.Second,
+		)
+		defer cancel()
+
+		_ = tx.Rollback(cleanupCtx)
+	}()
+
+	var memberID string
+
+	err = tx.QueryRow(ctx, `
+        SELECT user_id::text
+        FROM chat_members
+        WHERE chat_id = $1::uuid
+          AND user_id = $2::uuid
+        FOR KEY SHARE
+    `, chatID, authorID).Scan(&memberID)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return messages.SendResult{}, messages.ErrChatUnavailable
+	}
+	if err != nil {
+		return messages.SendResult{}, fmt.Errorf(
+			"check message author membership: %w", err,
+		)
+	}
+
+	message, err := scanMessage(tx.QueryRow(ctx, `
+        INSERT INTO messages (
+            chat_id,
+            author_id,
+            client_message_id,
+            body
+        )
+        VALUES ($1::uuid, $2::uuid, $3::uuid, $4)
+        ON CONFLICT ON CONSTRAINT messages_client_message_unique
+        DO NOTHING
+        RETURNING
+            id::text,
+            chat_id::text,
+            author_id::text,
+            client_message_id::text,
+            body,
+            created_at
+    `, chatID, authorID, input.ClientMessageID, input.Body))
+
+	created := err == nil
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		message, err = scanMessage(tx.QueryRow(ctx, `
+            SELECT
+                id::text,
+                chat_id::text,
+                author_id::text,
+                client_message_id::text,
+                body,
+                created_at
+            FROM messages
+            WHERE chat_id = $1::uuid
+              AND author_id = $2::uuid
+              AND client_message_id = $3::uuid
+        `, chatID, authorID, input.ClientMessageID))
+	}
+
+	if err != nil {
+		return messages.SendResult{}, fmt.Errorf(
+			"create or find message: %w", err,
+		)
+	}
+
+	if message.Body != input.Body {
+		return messages.SendResult{}, messages.ErrIdempotencyConflict
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return messages.SendResult{}, fmt.Errorf(
+			"commit message creation: %w", err,
+		)
+	}
+
+	return messages.SendResult{
+		Message: message,
+		Created: created,
+	}, nil
+}
+
+func scanMessage(row pgx.Row) (messages.Message, error) {
 	var message messages.Message
 
-	err := r.pool.QueryRow(ctx, query, chatID, authorID, body).Scan(
+	err := row.Scan(
 		&message.ID,
 		&message.ChatID,
 		&message.AuthorID,
+		&message.ClientMessageID,
 		&message.Body,
 		&message.CreatedAt,
 	)
 
-	if errors.Is(err, pgx.ErrNoRows) {
-		return messages.Message{}, messages.ErrChatUnavailable
-	}
-
-	if err != nil {
-		return messages.Message{}, fmt.Errorf("insert message: %w", err)
-	}
-
-	return message, nil
+	return message, err
 }

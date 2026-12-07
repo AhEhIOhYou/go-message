@@ -182,11 +182,14 @@ func (h *Handler) readCommands(
 			len(command.RequestID) > 0 &&
 			len(command.RequestID) <= 100 {
 			commandCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			message, err := h.messages.Send(
+			result, err := h.messages.Send(
 				commandCtx,
 				userID,
 				chatID,
-				command.Body,
+				messages.SendInput{
+					ClientMessageID: command.ClientMessageID,
+					Body:            command.Body,
+				},
 			)
 			cancel()
 
@@ -198,7 +201,7 @@ func (h *Handler) readCommands(
 				reply = messageFrame(
 					"message.accepted",
 					command.RequestID,
-					message,
+					result.Message,
 				)
 			} else {
 				switch {
@@ -210,6 +213,8 @@ func (h *Handler) readCommands(
 
 				case errors.Is(err, context.DeadlineExceeded):
 					reply.Code = "temporarily_unavailable"
+				case errors.Is(err, messages.ErrIdempotencyConflict):
+					reply.Code = "idempotency_conflict"
 
 				default:
 					reply.Code = "internal_error"

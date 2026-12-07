@@ -79,11 +79,12 @@ func History(
 		items := make([]messageResponse, 0, len(page.Items))
 		for _, message := range page.Items {
 			items = append(items, messageResponse{
-				ID:        message.ID,
-				ChatID:    message.ChatID,
-				AuthorID:  message.AuthorID,
-				Body:      message.Body,
-				CreatedAt: message.CreatedAt,
+				ID:              message.ID,
+				ChatID:          message.ChatID,
+				AuthorID:        message.AuthorID,
+				ClientMessageID: message.ClientMessageID,
+				Body:            message.Body,
+				CreatedAt:       message.CreatedAt,
 			})
 		}
 

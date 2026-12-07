@@ -17,8 +17,8 @@ type MessageService interface {
 		context.Context,
 		string,
 		string,
-		string,
-	) (messages.Message, error)
+		messages.SendInput,
+	) (messages.SendResult, error)
 	History(
 		context.Context,
 		string,
@@ -27,11 +27,12 @@ type MessageService interface {
 }
 
 type messageResponse struct {
-	ID        string    `json:"id"`
-	ChatID    string    `json:"chat_id"`
-	AuthorID  string    `json:"author_id"`
-	Body      string    `json:"body"`
-	CreatedAt time.Time `json:"created_at"`
+	ID              string    `json:"id"`
+	ChatID          string    `json:"chat_id"`
+	AuthorID        string    `json:"author_id"`
+	ClientMessageID string    `json:"client_message_id,omitempty"`
+	Body            string    `json:"body"`
+	CreatedAt       time.Time `json:"created_at"`
 }
 
 func SendMessage(
@@ -46,7 +47,8 @@ func SendMessage(
 		}
 
 		var request struct {
-			Body string `json:"body"`
+			ClientMessageID string `json:"client_message_id"`
+			Body            string `json:"body"`
 		}
 
 		if err := httpx.DecodeJSON(w, r, &request); err != nil {
@@ -65,18 +67,21 @@ func SendMessage(
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 
-		message, err := service.Send(
+		result, err := service.Send(
 			ctx,
 			authorID,
 			r.PathValue("chatID"),
-			request.Body,
+			messages.SendInput{
+				ClientMessageID: request.ClientMessageID,
+				Body:            request.Body,
+			},
 		)
 
 		if err != nil {
 			switch {
 			case errors.Is(err, messages.ErrInvalidMessage):
 				httpx.RespondJSON(logger, w, r, http.StatusBadRequest,
-					httpx.ErrorResponse{Error: "invalid chat ID or message body"})
+					httpx.ErrorResponse{Error: "invalid chat ID, client_message_id or message body"})
 
 			case errors.Is(err, messages.ErrChatUnavailable):
 				httpx.RespondJSON(logger, w, r, http.StatusNotFound,
@@ -88,6 +93,9 @@ func SendMessage(
 			case errors.Is(err, context.DeadlineExceeded):
 				httpx.RespondJSON(logger, w, r, http.StatusServiceUnavailable,
 					httpx.ErrorResponse{Error: "message sending temporarily unavailable"})
+			case errors.Is(err, messages.ErrIdempotencyConflict):
+				httpx.RespondJSON(logger, w, r, http.StatusConflict,
+					httpx.ErrorResponse{Error: "client_message_id already used with another body"})
 
 			default:
 				requestID, _ := httpx.RequestID(r.Context())
@@ -103,12 +111,20 @@ func SendMessage(
 			return
 		}
 
-		httpx.RespondJSON(logger, w, r, http.StatusCreated, messageResponse{
-			ID:        message.ID,
-			ChatID:    message.ChatID,
-			AuthorID:  message.AuthorID,
-			Body:      message.Body,
-			CreatedAt: message.CreatedAt,
+		message := result.Message
+
+		status := http.StatusOK
+		if result.Created {
+			status = http.StatusCreated
+		}
+
+		httpx.RespondJSON(logger, w, r, status, messageResponse{
+			ID:              message.ID,
+			ChatID:          message.ChatID,
+			AuthorID:        message.AuthorID,
+			ClientMessageID: message.ClientMessageID,
+			Body:            message.Body,
+			CreatedAt:       message.CreatedAt,
 		})
 	}
 }

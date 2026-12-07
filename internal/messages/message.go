@@ -10,20 +10,34 @@ import (
 )
 
 var (
-	ErrInvalidMessage  = errors.New("invalid message")
-	ErrChatUnavailable = errors.New("chat not found or inaccessible")
+	ErrInvalidMessage      = errors.New("invalid message")
+	ErrChatUnavailable     = errors.New("chat not found or inaccessible")
+	ErrIdempotencyConflict = errors.New(
+		"client message ID already used with another body",
+	)
 )
 
-var chatIDPattern = regexp.MustCompile(
+var uuidPattern = regexp.MustCompile(
 	`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`,
 )
 
 type Message struct {
-	ID        string
-	ChatID    string
-	AuthorID  string
-	Body      string
-	CreatedAt time.Time
+	ID              string
+	ChatID          string
+	AuthorID        string
+	Body            string
+	ClientMessageID string
+	CreatedAt       time.Time
+}
+
+type SendInput struct {
+	ClientMessageID string
+	Body            string
+}
+
+type SendResult struct {
+	Message Message
+	Created bool
 }
 
 type Repository interface {
@@ -31,8 +45,8 @@ type Repository interface {
 		ctx context.Context,
 		authorID string,
 		chatID string,
-		body string,
-	) (Message, error)
+		input SendInput,
+	) (SendResult, error)
 	History(
 		ctx context.Context,
 		userID string,
@@ -63,31 +77,40 @@ func (s *Service) Send(
 	ctx context.Context,
 	authorID string,
 	chatID string,
-	body string,
-) (Message, error) {
+	input SendInput,
+) (SendResult, error) {
 	if err := ctx.Err(); err != nil {
-		return Message{}, err
+		return SendResult{}, err
 	}
 
 	chatID = strings.ToLower(chatID)
+	input.ClientMessageID = strings.ToLower(input.ClientMessageID)
 
 	if authorID == "" {
-		return Message{}, ErrChatUnavailable
+		return SendResult{}, ErrChatUnavailable
 	}
 
-	if !chatIDPattern.MatchString(chatID) ||
-		!utf8.ValidString(body) ||
-		strings.TrimSpace(body) == "" ||
-		utf8.RuneCountInString(body) > 4000 {
-		return Message{}, ErrInvalidMessage
+	if !uuidPattern.MatchString(chatID) ||
+		!uuidPattern.MatchString(input.ClientMessageID) ||
+		!utf8.ValidString(input.Body) ||
+		strings.TrimSpace(input.Body) == "" ||
+		utf8.RuneCountInString(input.Body) > 4000 {
+		return SendResult{}, ErrInvalidMessage
 	}
 
-	message, err := s.repository.Create(ctx, authorID, chatID, body)
+	result, err := s.repository.Create(
+		ctx,
+		authorID,
+		chatID,
+		input,
+	)
 	if err != nil {
-		return Message{}, err
+		return SendResult{}, err
 	}
 
-	s.publisher.MessageCreated(message)
+	if result.Created {
+		s.publisher.MessageCreated(result.Message)
+	}
 
-	return message, nil
+	return result, nil
 }

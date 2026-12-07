@@ -65,6 +65,7 @@ func (r *Repository) History(
 					id::text,
 					chat_id::text,
 					author_id::text,
+					COALESCE(client_message_id::text, ''),
 					body,
 					created_at
 				FROM messages
@@ -99,6 +100,7 @@ func (r *Repository) History(
 					&message.ID,
 					&message.ChatID,
 					&message.AuthorID,
+					&message.ClientMessageID,
 					&message.Body,
 					&message.CreatedAt,
 				); err != nil {

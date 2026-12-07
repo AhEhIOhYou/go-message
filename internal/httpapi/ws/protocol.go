@@ -7,10 +7,11 @@ import (
 )
 
 type clientFrame struct {
-	Type      string `json:"type"`
-	Token     string `json:"token"`
-	RequestID string `json:"request_id"`
-	Body      string `json:"body"`
+	Type            string `json:"type"`
+	Token           string `json:"token"`
+	RequestID       string `json:"request_id"`
+	ClientMessageID string `json:"client_message_id"`
+	Body            string `json:"body"`
 }
 
 type serverFrame struct {
@@ -21,11 +22,12 @@ type serverFrame struct {
 }
 
 type messageDTO struct {
-	ID        string    `json:"id"`
-	ChatID    string    `json:"chat_id"`
-	AuthorID  string    `json:"author_id"`
-	Body      string    `json:"body"`
-	CreatedAt time.Time `json:"created_at"`
+	ID              string    `json:"id"`
+	ChatID          string    `json:"chat_id"`
+	AuthorID        string    `json:"author_id"`
+	ClientMessageID string    `json:"client_message_id,omitempty"`
+	Body            string    `json:"body"`
+	CreatedAt       time.Time `json:"created_at"`
 }
 
 func messageFrame(kind, requestID string, message messages.Message) serverFrame {
@@ -33,11 +35,12 @@ func messageFrame(kind, requestID string, message messages.Message) serverFrame 
 		Type:      kind,
 		RequestID: requestID,
 		Message: &messageDTO{
-			ID:        message.ID,
-			ChatID:    message.ChatID,
-			AuthorID:  message.AuthorID,
-			Body:      message.Body,
-			CreatedAt: message.CreatedAt,
+			ID:              message.ID,
+			ChatID:          message.ChatID,
+			AuthorID:        message.AuthorID,
+			ClientMessageID: message.ClientMessageID,
+			Body:            message.Body,
+			CreatedAt:       message.CreatedAt,
 		},
 	}
 }

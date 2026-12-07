@@ -35,8 +35,8 @@ func (s *Service) History(
 	query.ChatID = strings.ToLower(query.ChatID)
 	query.Before = strings.ToLower(query.Before)
 
-	if !chatIDPattern.MatchString(query.ChatID) ||
-		(query.Before != "" && !chatIDPattern.MatchString(query.Before)) ||
+	if !uuidPattern.MatchString(query.ChatID) ||
+		(query.Before != "" && !uuidPattern.MatchString(query.Before)) ||
 		query.Limit < 1 ||
 		query.Limit > 100 {
 		return HistoryPage{}, ErrInvalidHistoryQuery
