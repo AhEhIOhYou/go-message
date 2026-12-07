@@ -14,9 +14,12 @@ import (
 	"github.com/AhEhIOhYou/go-message/internal/config"
 	"github.com/AhEhIOhYou/go-message/internal/httpapi"
 	"github.com/AhEhIOhYou/go-message/internal/postgres"
+	"github.com/AhEhIOhYou/go-message/internal/realtime"
 
 	"github.com/AhEhIOhYou/go-message/internal/messages"
 	messagespostgres "github.com/AhEhIOhYou/go-message/internal/messages/postgres"
+
+	wshttp "github.com/AhEhIOhYou/go-message/internal/httpapi/ws"
 )
 
 func run(ctx context.Context, logger *slog.Logger) error {
@@ -49,11 +52,25 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return fmt.Errorf("configure JWT: %w", err)
 	}
 
-	groupRepository := chatspostgres.NewRepository(pool)
-	chatService := chats.NewService(groupRepository)
+	hub := realtime.NewHub()
+	defer hub.Close()
+
+	stopHubShutdown := context.AfterFunc(ctx, hub.Close)
+	defer stopHubShutdown()
 
 	messageRepository := messagespostgres.NewRepository(pool)
-	messageService := messages.NewService(messageRepository)
+	messageService := messages.NewService(messageRepository, hub)
+
+	socketHandler := wshttp.NewHandler(
+		ctx,
+		logger,
+		tokens,
+		messageService,
+		hub,
+	)
+
+	groupRepository := chatspostgres.NewRepository(pool)
+	chatService := chats.NewService(groupRepository)
 
 	handler, err := httpapi.NewRouter(httpapi.Dependencies{
 		Logger:        logger,
@@ -63,6 +80,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		Tokens:        tokens,
 		Chats:         chatService,
 		Messages:      messageService,
+		WebSocket:     socketHandler,
 	})
 	if err != nil {
 		return fmt.Errorf("create HTTP router: %w", err)

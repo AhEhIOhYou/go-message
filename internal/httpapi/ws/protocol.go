@@ -1,0 +1,43 @@
+package wshttp
+
+import (
+	"time"
+
+	"github.com/AhEhIOhYou/go-message/internal/messages"
+)
+
+type clientFrame struct {
+	Type      string `json:"type"`
+	Token     string `json:"token"`
+	RequestID string `json:"request_id"`
+	Body      string `json:"body"`
+}
+
+type serverFrame struct {
+	Type      string      `json:"type"`
+	RequestID string      `json:"request_id,omitempty"`
+	Code      string      `json:"code,omitempty"`
+	Message   *messageDTO `json:"message,omitempty"`
+}
+
+type messageDTO struct {
+	ID        string    `json:"id"`
+	ChatID    string    `json:"chat_id"`
+	AuthorID  string    `json:"author_id"`
+	Body      string    `json:"body"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func messageFrame(kind, requestID string, message messages.Message) serverFrame {
+	return serverFrame{
+		Type:      kind,
+		RequestID: requestID,
+		Message: &messageDTO{
+			ID:        message.ID,
+			ChatID:    message.ChatID,
+			AuthorID:  message.AuthorID,
+			Body:      message.Body,
+			CreatedAt: message.CreatedAt,
+		},
+	}
+}

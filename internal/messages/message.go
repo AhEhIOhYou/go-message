@@ -40,13 +40,22 @@ type Repository interface {
 	) ([]Message, error)
 }
 
-type Service struct {
-	repository Repository
+type Publisher interface {
+	MessageCreated(Message)
 }
 
-func NewService(repository Repository) *Service {
+type Service struct {
+	repository Repository
+	publisher  Publisher
+}
+
+func NewService(
+	repository Repository,
+	publisher Publisher,
+) *Service {
 	return &Service{
 		repository: repository,
+		publisher:  publisher,
 	}
 }
 
@@ -73,5 +82,12 @@ func (s *Service) Send(
 		return Message{}, ErrInvalidMessage
 	}
 
-	return s.repository.Create(ctx, authorID, chatID, body)
+	message, err := s.repository.Create(ctx, authorID, chatID, body)
+	if err != nil {
+		return Message{}, err
+	}
+
+	s.publisher.MessageCreated(message)
+
+	return message, nil
 }

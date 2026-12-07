@@ -18,6 +18,7 @@ type Dependencies struct {
 	Tokens        authhttp.TokenService
 	Chats         chatshttp.ChatService
 	Messages      messageshttp.MessageService
+	WebSocket     http.Handler
 }
 
 func NewRouter(deps Dependencies) (http.Handler, error) {
@@ -27,7 +28,8 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 		deps.Authenticator == nil ||
 		deps.Tokens == nil ||
 		deps.Chats == nil ||
-		deps.Messages == nil {
+		deps.Messages == nil ||
+		deps.WebSocket == nil {
 		return nil, errors.New("httpapi: router dependencies are incomplete")
 	}
 
@@ -61,6 +63,8 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 		"GET /chats/{chatID}/messages",
 		protected(messageshttp.History(deps.Logger, deps.Messages)),
 	)
+
+	mux.Handle("GET /chats/{chatID}/ws", deps.WebSocket)
 
 	return withRequestID(withAccessLog(deps.Logger, mux)), nil
 }

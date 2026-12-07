@@ -297,6 +297,14 @@ func newTestRouter(t *testing.T, deps httpapi.Dependencies) http.Handler {
 	if deps.Messages == nil {
 		deps.Messages = unusedMessageService{}
 	}
+	if deps.WebSocket == nil {
+		deps.WebSocket = http.HandlerFunc(func(
+			http.ResponseWriter,
+			*http.Request,
+		) {
+			panic("unexpected websocket connection")
+		})
+	}
 
 	router, err := httpapi.NewRouter(deps)
 	if err != nil {
