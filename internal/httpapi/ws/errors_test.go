@@ -31,6 +31,12 @@ func (errorRepository) History(context.Context, string, messages.HistoryQuery) (
 	return []messages.Message{}, nil
 }
 
+func (errorRepository) MarkRead(
+	context.Context, string, string, string,
+) (int64, error) {
+	panic("unexpected MarkRead")
+}
+
 // Exercise the real service and both transports without mutating a database.
 func TestHTTPAndWebSocketErrorsMatch(t *testing.T) {
 	const chatID = "11111111-1111-4111-8111-111111111111"

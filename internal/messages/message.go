@@ -34,6 +34,7 @@ type Message struct {
 	Body            string
 	ClientMessageID string
 	CreatedAt       time.Time
+	Seq				int64
 }
 
 type SendInput struct {
@@ -58,6 +59,10 @@ type Repository interface {
 		userID string,
 		query HistoryQuery,
 	) ([]Message, error)
+	MarkRead(
+		ctx context.Context,
+		userID, chatID, messageID string,
+	) (int64, error)
 }
 
 type Publisher interface {

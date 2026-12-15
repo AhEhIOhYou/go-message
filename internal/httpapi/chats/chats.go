@@ -31,10 +31,13 @@ type chatResponse struct {
 
 type chatSummaryResponse struct {
 	chatResponse
-	MyRole      string                  `json:"my_role"`
-	Peer        *chatPeerResponse       `json:"peer"`
-	LastMessage *messagePreviewResponse `json:"last_message"`
-	ActivityAt  time.Time               `json:"activity_at"`
+	MyRole          string                  `json:"my_role"`
+	Peer            *chatPeerResponse       `json:"peer"`
+	LastMessage     *messagePreviewResponse `json:"last_message"`
+	ActivityAt      time.Time               `json:"activity_at"`
+	LastReadSeq     int64                   `json:"last_read_seq"`
+	UnreadCount     int64                   `json:"unread_count"`
+	PeerLastReadSeq *int64                  `json:"peer_last_read_seq"`
 }
 
 type chatPeerResponse struct {
@@ -48,6 +51,7 @@ type messagePreviewResponse struct {
 	AuthorID  string    `json:"author_id"`
 	Body      string    `json:"body"`
 	CreatedAt time.Time `json:"created_at"`
+	Seq       int64     `json:"seq"`
 }
 
 type participantResponse struct {
@@ -128,8 +132,11 @@ func ListChats(
 					CreatedBy: chat.CreatedBy,
 					CreatedAt: chat.CreatedAt,
 				},
-				MyRole:     chat.MyRole,
-				ActivityAt: chat.ActivityAt,
+				MyRole:          chat.MyRole,
+				ActivityAt:      chat.ActivityAt,
+				LastReadSeq:     chat.LastReadSeq,
+				UnreadCount:     chat.UnreadCount,
+				PeerLastReadSeq: chat.PeerLastReadSeq,
 			}
 
 			if peer := chat.Peer; peer != nil {
@@ -146,6 +153,7 @@ func ListChats(
 					AuthorID:  last.AuthorID,
 					Body:      last.Body,
 					CreatedAt: last.CreatedAt,
+					Seq:       last.Seq,
 				}
 			}
 

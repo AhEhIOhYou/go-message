@@ -41,10 +41,13 @@ type ChatParticipant struct {
 
 type ChatSummary struct {
 	Chat
-	MyRole      string
-	Peer        *users.PublicProfile
-	LastMessage *MessagePreview
-	ActivityAt  time.Time
+	MyRole          string
+	Peer            *users.PublicProfile
+	LastMessage     *MessagePreview
+	ActivityAt      time.Time
+	LastReadSeq     int64
+	UnreadCount     int64
+	PeerLastReadSeq *int64
 }
 
 type MessagePreview struct {
@@ -52,6 +55,7 @@ type MessagePreview struct {
 	AuthorID  string
 	Body      string
 	CreatedAt time.Time
+	Seq       int64
 }
 
 type Repository interface {

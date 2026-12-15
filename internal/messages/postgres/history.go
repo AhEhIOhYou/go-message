@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/AhEhIOhYou/go-message/internal/apperr"
 	"github.com/AhEhIOhYou/go-message/internal/messages"
@@ -54,18 +53,22 @@ func (r *Repository) History(
 				return messages.ErrChatUnavailable
 			}
 
-			var beforeTime time.Time
+			var beforeSeq int64
 
 			if query.Before != "" {
 				err := tx.QueryRow(ctx, `
-					SELECT created_at
+					SELECT seq
 					FROM messages
 					WHERE chat_id = $1::uuid
-					  AND id = $2::uuid
-				`, query.ChatID, query.Before).Scan(&beforeTime)
+					AND id = $2::uuid
+				`, query.ChatID, query.Before).Scan(&beforeSeq)
 
 				if errors.Is(err, pgx.ErrNoRows) {
-					return apperr.Invalid(messages.ErrInvalidHistoryQuery, "before", "before must reference a message in this chat")
+					return apperr.Invalid(
+						messages.ErrInvalidHistoryQuery,
+						"before",
+						"before must reference a message in this chat",
+					)
 				}
 				if err != nil {
 					return err
@@ -79,7 +82,8 @@ func (r *Repository) History(
 					author_id::text,
 					COALESCE(client_message_id::text, ''),
 					body,
-					created_at
+					created_at,
+					seq
 				FROM messages
 				WHERE chat_id = $1::uuid
 			`
@@ -87,28 +91,15 @@ func (r *Repository) History(
 
 			if query.Search != "" {
 				args = append(args, substringPattern(query.Search))
-
-				sql += fmt.Sprintf(
-					" AND body ILIKE $%d ESCAPE '!'",
-					len(args),
-				)
+				sql += fmt.Sprintf(" AND body ILIKE $%d ESCAPE '!'", len(args))
 			}
 
 			if query.Before != "" {
-				args = append(args, beforeTime, query.Before)
-
-				sql += fmt.Sprintf(`
-					AND (created_at, id) < (
-						$%d::timestamptz,
-						$%d::uuid
-					)
-				`, len(args)-1, len(args))
+				args = append(args, beforeSeq)
+				sql += fmt.Sprintf(" AND seq < $%d::bigint", len(args))
 			}
 
-			sql += `
-				ORDER BY created_at DESC, id DESC
-				LIMIT $2
-			`
+			sql += ` ORDER BY seq DESC LIMIT $2`
 
 			rows, err := tx.Query(ctx, sql, args...)
 			if err != nil {
@@ -117,21 +108,11 @@ func (r *Repository) History(
 			defer rows.Close()
 
 			result = make([]messages.Message, 0)
-
 			for rows.Next() {
-				var message messages.Message
-
-				if err := rows.Scan(
-					&message.ID,
-					&message.ChatID,
-					&message.AuthorID,
-					&message.ClientMessageID,
-					&message.Body,
-					&message.CreatedAt,
-				); err != nil {
+				message, err := scanMessage(rows)
+				if err != nil {
 					return err
 				}
-
 				result = append(result, message)
 			}
 

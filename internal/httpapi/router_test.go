@@ -274,6 +274,13 @@ func (unusedMessageService) History(
 	panic("unexpected message history")
 }
 
+
+func (unusedMessageService) MarkRead(
+	context.Context, string, string, string,
+) (int64, error) {
+	panic("unexpected MarkRead")
+}
+
 func (unusedChatService) AddMember(
 	context.Context,
 	string,

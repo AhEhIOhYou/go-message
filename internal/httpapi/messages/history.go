@@ -60,6 +60,7 @@ func History(
 				ClientMessageID: message.ClientMessageID,
 				Body:            message.Body,
 				CreatedAt:       message.CreatedAt,
+				Seq:       message.Seq,
 			})
 		}
 

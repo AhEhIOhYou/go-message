@@ -19,18 +19,30 @@ func (r *Repository) ListForUser(
 			c.created_by::text, c.created_at, mine.role,
 			peer.id::text, peer.username, peer.display_name,
 			last.id::text, last.author_id::text, last.body, last.created_at,
-			COALESCE(last.created_at, c.created_at) AS activity_at
+			COALESCE(last.created_at, c.created_at) AS activity_at,
+			last.seq,
+			mine.last_read_seq,
+			(
+				SELECT count(*)
+				FROM messages AS unread
+				WHERE unread.chat_id = c.id
+				AND unread.seq > mine.last_read_seq
+				AND unread.author_id <> mine.user_id
+			) AS unread_count,
+			peer_member.last_read_seq
 		FROM chat_members AS mine
 		JOIN chats AS c ON c.id = mine.chat_id
 		LEFT JOIN users AS peer ON c.kind = 'direct' AND peer.id = CASE
 			WHEN c.direct_user_low_id = mine.user_id THEN c.direct_user_high_id
 			ELSE c.direct_user_low_id
 		END
+		LEFT JOIN chat_members AS peer_member
+			ON peer_member.chat_id = c.id AND peer_member.user_id = peer.id
 		LEFT JOIN LATERAL (
-			SELECT id, author_id, body, created_at
+			SELECT id, author_id, body, created_at, seq
 			FROM messages
 			WHERE chat_id = c.id
-			ORDER BY created_at DESC, id DESC
+			ORDER BY seq DESC
 			LIMIT 1
 		) AS last ON true
 		WHERE mine.user_id = $1::uuid
@@ -51,6 +63,7 @@ func (r *Repository) ListForUser(
 		var peerID, peerUsername, peerName *string
 		var lastID, lastAuthorID, lastBody *string
 		var lastCreatedAt *time.Time
+		var lastSeq *int64
 
 		if err := rows.Scan(
 			&item.ID, &item.Kind, &item.Title, &item.CreatedBy,
@@ -58,6 +71,10 @@ func (r *Repository) ListForUser(
 			&peerID, &peerUsername, &peerName,
 			&lastID, &lastAuthorID, &lastBody, &lastCreatedAt,
 			&item.ActivityAt,
+			&lastSeq,
+			&item.LastReadSeq,
+			&item.UnreadCount,
+			&item.PeerLastReadSeq,
 		); err != nil {
 			return nil, fmt.Errorf("scan chat summary: %w", err)
 		}
@@ -76,6 +93,7 @@ func (r *Repository) ListForUser(
 				AuthorID:  *lastAuthorID,
 				Body:      *lastBody,
 				CreatedAt: *lastCreatedAt,
+				Seq:       *lastSeq,
 			}
 		}
 

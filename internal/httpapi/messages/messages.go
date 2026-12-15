@@ -22,6 +22,10 @@ type MessageService interface {
 		string,
 		messages.HistoryQuery,
 	) (messages.HistoryPage, error)
+	MarkRead(
+		context.Context,
+		string, string, string,
+	) (int64, error)
 }
 
 type messageResponse struct {
@@ -31,6 +35,7 @@ type messageResponse struct {
 	ClientMessageID string    `json:"client_message_id,omitempty"`
 	Body            string    `json:"body"`
 	CreatedAt       time.Time `json:"created_at"`
+	Seq 			int64 `json:"seq"`
 }
 
 func SendMessage(
@@ -86,6 +91,7 @@ func SendMessage(
 			ClientMessageID: message.ClientMessageID,
 			Body:            message.Body,
 			CreatedAt:       message.CreatedAt,
+			Seq:       message.Seq,
 		})
 	}
 }
