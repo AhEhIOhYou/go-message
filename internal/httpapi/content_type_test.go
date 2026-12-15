@@ -83,7 +83,10 @@ func TestProtectedJSONRoutesAuthenticateBeforeContentType(t *testing.T) {
 
 func TestMeUsesAuthenticatedContextWithoutContentType(t *testing.T) {
 	tokens, accessToken := testAccessToken(t)
-	router := newTestRouter(t, httpapi.Dependencies{Tokens: tokens})
+	router := newTestRouter(t, httpapi.Dependencies{
+		Tokens: tokens,
+		Users: meProfileService{},
+	})
 	request := httptest.NewRequest(http.MethodGet, "/me", nil)
 	request.Header.Set("Authorization", "Bearer "+accessToken)
 	response := httptest.NewRecorder()

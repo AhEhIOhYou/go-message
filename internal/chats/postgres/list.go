@@ -3,25 +3,38 @@ package chatspostgres
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/AhEhIOhYou/go-message/internal/chats"
+	"github.com/AhEhIOhYou/go-message/internal/users"
 )
 
 func (r *Repository) ListForUser(
 	ctx context.Context,
 	userID string,
-) ([]chats.Chat, error) {
+) ([]chats.ChatSummary, error) {
 	const query = `
-		SELECT 
-			c.id::text,
-			c.kind,
-			COALESCE(c.title, ''),
-			c.created_by::text,
-			c.created_at
-		FROM chat_members AS M
-		JOIN chats AS c ON c.id = m.chat_id
-		WHERE m.user_id = $1
-		ORDER BY c.created_at DESC, c.id DESC
+		SELECT
+			c.id::text, c.kind, COALESCE(c.title, ''),
+			c.created_by::text, c.created_at, mine.role,
+			peer.id::text, peer.username, peer.display_name,
+			last.id::text, last.author_id::text, last.body, last.created_at,
+			COALESCE(last.created_at, c.created_at) AS activity_at
+		FROM chat_members AS mine
+		JOIN chats AS c ON c.id = mine.chat_id
+		LEFT JOIN users AS peer ON c.kind = 'direct' AND peer.id = CASE
+			WHEN c.direct_user_low_id = mine.user_id THEN c.direct_user_high_id
+			ELSE c.direct_user_low_id
+		END
+		LEFT JOIN LATERAL (
+			SELECT id, author_id, body, created_at
+			FROM messages
+			WHERE chat_id = c.id
+			ORDER BY created_at DESC, id DESC
+			LIMIT 1
+		) AS last ON true
+		WHERE mine.user_id = $1::uuid
+		ORDER BY activity_at DESC, c.id DESC
 	`
 
 	rows, err := r.pool.Query(ctx, query, userID)
@@ -31,22 +44,42 @@ func (r *Repository) ListForUser(
 
 	defer rows.Close()
 
-	result := make([]chats.Chat, 0)
+	result := make([]chats.ChatSummary, 0)
 
 	for rows.Next() {
-		var chat chats.Chat
+		var item chats.ChatSummary
+		var peerID, peerUsername, peerName *string
+		var lastID, lastAuthorID, lastBody *string
+		var lastCreatedAt *time.Time
 
 		if err := rows.Scan(
-			&chat.ID,
-			&chat.Kind,
-			&chat.Title,
-			&chat.CreatedBy,
-			&chat.CreatedAt,
+			&item.ID, &item.Kind, &item.Title, &item.CreatedBy,
+			&item.CreatedAt, &item.MyRole,
+			&peerID, &peerUsername, &peerName,
+			&lastID, &lastAuthorID, &lastBody, &lastCreatedAt,
+			&item.ActivityAt,
 		); err != nil {
-			return nil, fmt.Errorf("scan iser chat: %w", err)
+			return nil, fmt.Errorf("scan chat summary: %w", err)
 		}
 
-		result = append(result, chat)
+		if peerID != nil {
+			item.Peer = &users.PublicProfile{
+				ID:          *peerID,
+				Username:    peerUsername,
+				DisplayName: *peerName,
+			}
+		}
+
+		if lastID != nil {
+			item.LastMessage = &chats.MessagePreview{
+				ID:        *lastID,
+				AuthorID:  *lastAuthorID,
+				Body:      *lastBody,
+				CreatedAt: *lastCreatedAt,
+			}
+		}
+
+		result = append(result, item)
 	}
 
 	if err := rows.Err(); err != nil {

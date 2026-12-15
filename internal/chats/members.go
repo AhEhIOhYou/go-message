@@ -31,6 +31,12 @@ var (
 		Code:    "last_admin",
 		Message: "cannot remove the last administrator",
 	}
+
+	ErrMemberNotFound = &apperr.Error{
+		Kind:    apperr.NotFound,
+		Code:    "member_not_found",
+		Message: "user is not a member of this group",
+	}
 )
 
 type MemberEvents interface {

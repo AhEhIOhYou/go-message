@@ -243,7 +243,7 @@ func (unusedChatService) CreateGroup(
 func (unusedChatService) ListForUser(
 	context.Context,
 	string,
-) ([]chats.Chat, error) {
+) ([]chats.ChatSummary, error) {
 	panic("unexpected chat list")
 }
 
@@ -363,4 +363,16 @@ func (meProfileService) Profile(
 		ID:          userID,
 		DisplayName: "Test User",
 	}, nil
+}
+
+func (unusedChatService) ListMembers(context.Context, string, string) ([]chats.ChatParticipant, error) {
+	panic("unexpected member list")
+}
+
+func (unusedChatService) RenameGroup(context.Context, string, string, string) error {
+	panic("unexpected group rename")
+}
+
+func (unusedChatService) GrantAdmin(context.Context, string, string, string) error {
+	panic("unexpected admin grant")
 }

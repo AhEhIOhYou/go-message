@@ -20,7 +20,7 @@ type Dependencies struct {
 	Chats         chatshttp.ChatService
 	Messages      messageshttp.MessageService
 	WebSocket     http.Handler
-	Users usershttp.ProfileService
+	Users         usershttp.ProfileService
 }
 
 func NewRouter(deps Dependencies) (http.Handler, error) {
@@ -77,6 +77,19 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 		"GET /chats/{chatID}/messages",
 		protected(messageshttp.History(deps.Logger, deps.Messages)),
 	)
+	mux.Handle(
+		"GET /chats/{chatID}/members",
+		protected(chatshttp.ListMembers(deps.Logger, deps.Chats)),
+	)
+	mux.Handle(
+		"PATCH /chats/{chatID}",
+		protectedJSON(chatshttp.RenameGroup(deps.Logger, deps.Chats)),
+	)
+	mux.Handle(
+		"PUT /chats/{chatID}/members/{userID}/admin",
+		protected(chatshttp.GrantAdmin(deps.Logger, deps.Chats)),
+	)
+
 	mux.Handle("GET /chats/{chatID}/ws", deps.WebSocket)
 
 	mux.Handle(
