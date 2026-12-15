@@ -3,81 +3,124 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Messenger</title>
+  <title>Мессенджер</title>
   <link rel="stylesheet" href="/assets/style.css">
   <script type="module" src="/assets/app.js"></script>
 </head>
 <body>
-  <header class="topbar">
-    <a class="brand" href="/">Messenger</a>
-    <div class="topbar-actions"><span id="server-address" class="endpoint"></span><button id="health-check" class="button">Проверить API</button><span id="health-status"></span></div>
-  </header>
-  <main class="workspace">
-    <aside class="sidebar">
-      <section class="card auth-card">
-        <div class="section-title"><h1>Аккаунт</h1></div>
-        <div id="auth-fields">
-          <div class="segmented" role="group" aria-label="Режим авторизации">
-            <button type="button" class="selected" data-auth-mode="login">Вход</button>
-            <button type="button" data-auth-mode="register">Регистрация</button>
-          </div>
-          <form id="auth-form">
-            <label>Email<input id="email" name="email" type="email" value="ivan@example.com" autocomplete="username" required></label>
-            <label id="display-name-label" hidden>Имя<input id="display-name" name="display_name" autocomplete="nickname" minlength="2" maxlength="100"></label>
-            <label>Пароль<input id="password" name="password" type="password" autocomplete="current-password" required></label>
-            <button id="auth-submit" class="button primary wide" type="submit">Войти</button>
-          </form>
-        </div>
-        <div id="session" hidden><strong id="session-email"></strong><p id="user-id" class="mono muted break"></p><button id="logout" class="button wide" type="button">Выйти</button></div>
-        <p id="auth-feedback" class="feedback" aria-live="polite"></p>
-      </section>
-      <section class="card chat-card">
-        <div class="section-title"><h2>Чаты <span id="chat-count" class="count">0</span></h2><button id="refresh-chats" class="button small" disabled>Обновить</button></div>
-        <div id="chat-list" class="chat-list"></div>
-        <details class="create-chat"><summary>Создать или открыть чат</summary>
-          <form id="group-form"><label>Название группы<input id="group-title" maxlength="100" required></label><button class="button wide" type="submit" data-needs-auth disabled>Создать группу</button></form>
-          <form id="direct-form"><label>ID собеседника<input id="peer-id" class="mono" placeholder="UUID пользователя" required></label><button class="button wide" type="submit" data-needs-auth disabled>Открыть личный чат</button></form>
-        </details>
-        <p id="chat-feedback" class="feedback" aria-live="polite"></p>
-      </section>
+  <main id="auth" class="auth">
+    <form id="auth-form" class="auth-form">
+      <h1>Мессенджер</h1>
+      <div class="auth-tabs" role="group" aria-label="Аккаунт">
+        <button type="button" class="quiet" data-auth="login" aria-pressed="true">Вход</button>
+        <button type="button" class="quiet" data-auth="register" aria-pressed="false">Регистрация</button>
+      </div>
+      <label id="name-field" hidden>Имя<input name="display_name" autocomplete="nickname" minlength="2" maxlength="100"></label>
+      <label>Email<input name="email" type="email" autocomplete="username" required></label>
+      <label>Пароль<input name="password" type="password" autocomplete="current-password" required></label>
+      <p class="error" id="auth-error" role="alert"></p>
+      <button class="primary" type="submit">Войти</button>
+    </form>
+  </main>
+
+  <main id="workspace" class="workspace" hidden>
+    <aside class="sidebar" aria-label="Чаты">
+      <header class="sidebar-header">
+        <h1>Чаты</h1>
+        <button id="new-chat" class="primary" type="button">Новый чат</button>
+      </header>
+      <label class="chat-filter"><span class="sr-only">Поиск чатов</span><input id="chat-filter" type="search" placeholder="Поиск чатов"></label>
+      <p class="error sidebar-error" id="list-error" role="alert"></p>
+      <nav id="chat-list" aria-label="Список чатов"></nav>
+      <footer class="account">
+        <button id="profile" class="quiet profile" type="button"></button>
+        <button id="logout" class="quiet" type="button">Выйти</button>
+      </footer>
     </aside>
-    <section class="main-content">
-      <section class="chat-heading">
-        <div><h2 id="active-chat-title">Чат</h2><p id="active-chat-id" class="mono muted break"></p></div>
-      </section>
-      <section id="conversation" class="connection">
-        <div class="connection-controls">
-          <button class="button small" data-action="connect" disabled>Подключить</button>
-          <button class="button small" data-action="disconnect" disabled>Отключить</button>
-          <span data-role="state"></span>
-          <span class="muted small-text" data-role="message-count" title="Количество сообщений">0</span>
+
+    <section id="chat-empty" class="empty" aria-label="Переписка">Выберите чат</section>
+    <section id="conversation" class="conversation" aria-label="Переписка" hidden>
+      <header class="chat-header">
+        <button id="back" class="quiet back" type="button">К чатам</button>
+        <div class="chat-heading">
+          <h2 id="chat-title"></h2>
+          <p id="chat-status" aria-live="polite"></p>
         </div>
-        <div class="messages" data-role="messages" role="log" aria-label="Сообщения"></div>
-        <div class="pending" data-role="pending" hidden></div>
-        <form class="composer" data-role="composer">
-          <label class="sr-only" for="message-body">Сообщение</label>
-          <textarea id="message-body" data-role="body" rows="2" maxlength="4000" placeholder="Сообщение" disabled required></textarea>
-          <div class="composer-actions">
-            <button class="button small" type="button" data-action="repeat" disabled>Повторить последнее</button>
-            <button class="button primary" type="submit" data-role="send" disabled>Отправить</button>
-          </div>
-          <button class="text-button" type="button" data-action="send-disconnect" disabled>Отправить и сразу отключить</button>
+        <button id="search-toggle" class="quiet" type="button" aria-expanded="false" aria-controls="search-form">Поиск</button>
+        <button id="members" class="quiet" type="button" hidden>Участники</button>
+      </header>
+      <form id="search-form" class="search-bar" hidden>
+        <label><span class="sr-only">Поиск по сообщениям</span><input name="query" type="search" placeholder="Поиск по сообщениям" maxlength="200" required></label>
+        <button type="submit">Найти</button>
+        <button id="search-close" class="quiet" type="button">Закрыть</button>
+      </form>
+      <div id="timeline" class="timeline" tabindex="0" aria-label="История сообщений">
+        <button id="load-older" class="quiet load-older" type="button" hidden>Загрузить ещё</button>
+        <p id="timeline-empty" class="empty-history"></p>
+        <ol id="message-list" class="message-list"></ol>
+      </div>
+      <footer class="composer">
+        <p id="chat-error" class="error" role="alert"></p>
+        <form id="send-form">
+          <label><span class="sr-only">Сообщение</span><textarea name="body" rows="2" placeholder="Сообщение" maxlength="4000" required></textarea></label>
+          <button class="primary" type="submit">Отправить</button>
         </form>
-      </section>
-      <section class="card tools">
-        <div class="section-title"><h2>HTTP</h2></div>
-        <form id="request-form">
-          <div class="request-line"><label class="sr-only" for="request-preset">Пример запроса</label><select id="request-preset"><option value="chats">Свои чаты</option><option value="me">Текущий пользователь</option><option value="history">История чата</option><option value="send">Отправка / повтор</option><option value="conflict">Конфликт ключа</option><option value="health">Health</option><option value="readiness">Readiness</option></select><label class="sr-only" for="request-method">HTTP метод</label><select id="request-method"><option>GET</option><option>POST</option><option>DELETE</option><option>PATCH</option></select><label class="sr-only" for="request-path">Путь запроса</label><input id="request-path" class="mono" value="/chats" required><button class="button primary" type="submit">Выполнить</button></div>
-          <label id="request-body-label" hidden>JSON-тело<textarea id="request-body" class="mono" rows="5" spellcheck="false"></textarea></label>
-          <button id="new-message-key" class="text-button" type="button" hidden>Назначить новый client_message_id</button>
-        </form>
-        <pre id="request-result" class="response-output" tabindex="0"></pre>
-      </section>
-      <section class="card wire-log">
-        <div class="section-title"><h2>Журнал <span id="log-count" class="count">0</span></h2><div class="log-actions"><select id="log-filter" aria-label="Фильтр журнала"><option value="all">Все события</option><option value="HTTP">HTTP</option><option value="WS">WebSocket</option></select><button id="clear-log" class="button small">Очистить</button></div></div>
-        <div id="log-list" class="log-list" role="log" aria-label="Журнал запросов"></div>
-      </section>
+      </footer>
     </section>
   </main>
+
+  <dialog id="new-dialog" aria-labelledby="new-title">
+    <h2 id="new-title">Новый чат</h2>
+    <div class="auth-tabs" role="group" aria-label="Вид чата">
+      <button type="button" class="quiet" data-chat-mode="direct" aria-pressed="true">Личный</button>
+      <button type="button" class="quiet" data-chat-mode="group" aria-pressed="false">Группа</button>
+    </div>
+    <form id="people-form" class="inline-form">
+      <label>Username<input name="query" autocomplete="off" placeholder="@username" required></label>
+      <button type="submit">Найти</button>
+    </form>
+    <ul class="people-list" id="people-results"></ul>
+    <form id="group-form" hidden>
+      <label>Название группы<input name="title" maxlength="100" required></label>
+      <div class="selection" id="selected-people"></div>
+      <button class="primary" type="submit">Создать группу</button>
+    </form>
+    <p class="error" id="new-error" role="alert"></p>
+    <form method="dialog" class="dialog-close"><button type="submit" class="quiet">Закрыть</button></form>
+  </dialog>
+
+  <dialog id="members-dialog" aria-labelledby="members-title">
+    <h2 id="members-title">Участники</h2>
+    <form id="rename-form" class="inline-form" hidden>
+      <label>Название группы<input name="title" maxlength="100" required></label>
+      <button type="submit">Сохранить</button>
+    </form>
+    <ul class="people-list" id="member-list"></ul>
+    <form id="invite-form" class="inline-form" hidden>
+      <label>Добавить по username<input name="query" autocomplete="off" placeholder="@username" required></label>
+      <button type="submit">Найти</button>
+    </form>
+    <ul class="people-list" id="invite-results"></ul>
+    <p class="error" id="member-error" role="alert"></p>
+    <form method="dialog" class="dialog-close"><button type="submit" class="quiet">Закрыть</button></form>
+  </dialog>
+
+  <dialog id="profile-dialog" aria-labelledby="profile-title">
+    <h2 id="profile-title">Профиль</h2>
+    <form id="profile-form">
+      <label>Username<input name="username" pattern="[A-Za-z0-9_]{3,32}" title="От 3 до 32 латинских букв, цифр или знаков подчёркивания" required></label>
+      <p class="error" id="profile-error" role="alert"></p>
+      <div class="dialog-actions"><button type="submit" class="primary">Сохранить</button><button type="submit" class="quiet" formmethod="dialog" formnovalidate>Отмена</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="edit-dialog" aria-labelledby="edit-title">
+    <h2 id="edit-title">Редактирование сообщения</h2>
+    <form id="edit-form">
+      <label><span class="sr-only">Текст сообщения</span><textarea name="body" rows="4" maxlength="4000" required></textarea></label>
+      <p class="error" id="edit-error" role="alert"></p>
+      <div class="dialog-actions"><button type="submit" class="primary">Сохранить</button><button type="submit" class="quiet" formmethod="dialog" formnovalidate>Отмена</button></div>
+    </form>
+  </dialog>
 </body>
 </html>

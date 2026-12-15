@@ -1,49 +1,54 @@
+import { messagePage, newID } from "./api.js";
+
 export function createChatClient({
-  chatID,
-  getToken,
-  baseURL = location.origin,
-  onChange = () => {},
-  onEvent = () => {}
+  chatID, getToken, baseURL = location.origin, onChange = () => {}, onActivity = () => {},
+  getPage = messagePage, openSocket = url => new WebSocket(url)
 }) {
   const messages = new Map();
   const pending = new Map();
+  const reads = new Map();
   let socket = null;
   let controller = null;
   let stopped = true;
   let state = "stopped";
+  let before = "";
+  let floor = null;
+  let loading = false;
   let retryTimer;
   let retryDelay = 500;
 
-  const trace = (protocol, label, data = {}, bad = false) =>
-    onEvent({ protocol, label, data, bad });
-  const sendFrame = (current, frame) => {
-    trace("WS", "→ " + frame.type, frame.type === "auth" ? { type: "auth", token: "[скрыто]" } : frame);
-    current.send(JSON.stringify(frame));
-  };
-
   const getState = () => ({
-    state,
-    messages: [...messages.values()],
-    pending: [...pending.values()].map(item => ({ ...item }))
+    state, hasOlder: Boolean(before), loading,
+    messages: [...messages.values()].sort((a, b) => a.seq - b.seq),
+    pending: [...pending.values()], reads: new Map(reads)
   });
   const notify = () => onChange(getState());
-  const merge = message => messages.set(message.id, message);
-  const resetAttempts = () => {
+
+  function merge(message) {
+    const saved = messages.get(message.id);
+    if (!saved || message.version >= saved.version) messages.set(message.id, message);
+  }
+
+  function mergeRead(userID, seq) {
+    if (seq <= (reads.get(userID) || 0)) return false;
+    reads.set(userID, seq);
+    return true;
+  }
+
+  function resetAttempts() {
     for (const item of pending.values()) item.requestID = null;
-  };
+  }
 
   function flush() {
-    if (state !== "ready" || socket?.readyState !== WebSocket.OPEN) return;
+    if (state !== "ready" || socket?.readyState !== 1) return;
     for (const item of pending.values()) {
       if (item.requestID || item.error) continue;
-      item.requestID = crypto.randomUUID();
+      item.requestID = newID();
       try {
-        sendFrame(socket, {
-          type: "message.send",
-          request_id: item.requestID,
-          client_message_id: item.clientMessageID,
-          body: item.body
-        });
+        socket.send(JSON.stringify({
+          type: "message.send", request_id: item.requestID,
+          client_message_id: item.clientMessageID, body: item.body
+        }));
       } catch {
         item.requestID = null;
         socket.close();
@@ -52,29 +57,25 @@ export function createChatClient({
     }
   }
 
-  async function loadHistory(current, token, signal) {
-    let before = "";
+  function applyPage(page) {
+    page.items.forEach(merge);
+    before = page.next_before;
+    floor = page.items.at(-1)?.seq ?? floor;
+  }
+
+  async function synchronize(current, token, signal) {
+    const previousFloor = floor;
+    let cursor = "";
+    let oldestPage;
     do {
-      const url = new URL("/chats/" + encodeURIComponent(chatID) + "/messages", baseURL);
-      url.searchParams.set("limit", "100");
-      if (before) url.searchParams.set("before", before);
-      trace("HTTP", "GET " + url.pathname + url.search);
-      const response = await fetch(url, {
-        headers: { Authorization: "Bearer " + token },
-        signal: AbortSignal.any([signal, AbortSignal.timeout(10000)])
-      });
-      trace("HTTP", response.status + " · история", { status: response.status }, !response.ok);
-      if (!response.ok) {
-        const error = new Error("History HTTP " + response.status);
-        error.status = response.status;
-        throw error;
-      }
-      const page = await response.json();
-      if (signal.aborted || socket !== current) return;
-      page.items.forEach(merge);
-      notify();
-      before = page.next_before;
-    } while (before);
+      oldestPage = await getPage(chatID, { token, before: cursor, signal });
+      if (socket !== current || signal.aborted) return;
+      oldestPage.items.forEach(merge);
+      cursor = oldestPage.next_before;
+    } while (cursor && previousFloor !== null && oldestPage.items.at(-1)?.seq > previousFloor);
+
+    before = cursor;
+    floor = oldestPage.items.at(-1)?.seq ?? floor;
   }
 
   function halt(nextState) {
@@ -84,28 +85,27 @@ export function createChatClient({
     const current = socket;
     socket = null;
     current?.close(1000, "client stopped");
+    loading = false;
     resetAttempts();
     state = nextState;
     notify();
   }
 
   function connect() {
-    if (stopped) return;
     state = "connecting";
     notify();
     const token = getToken();
     const url = new URL("/chats/" + encodeURIComponent(chatID) + "/ws", baseURL);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-    const current = new WebSocket(url);
-    trace("WS", "Подключение", { url: url.href });
+    const current = openSocket(url);
     const abort = new AbortController();
-    socket = current;
     controller = abort;
+    socket = current;
     const isCurrent = () => !stopped && socket === current;
     const readyTimer = setTimeout(() => current.close(), 10000);
 
     current.onopen = () => {
-      if (isCurrent()) sendFrame(current, { type: "auth", token });
+      if (isCurrent()) current.send(JSON.stringify({ type: "auth", token }));
     };
 
     current.onmessage = async event => {
@@ -114,42 +114,48 @@ export function createChatClient({
       try {
         frame = JSON.parse(event.data);
       } catch {
-        trace("WS", "Некорректный JSON от сервера", {}, true);
-        current.close(1000, "invalid JSON");
+        current.close();
         return;
       }
-      trace("WS", "← " + frame.type, frame, frame.type === "error");
-      if (frame.type === "ready") {
-        clearTimeout(readyTimer);
-        state = "syncing";
-        notify();
-        try {
-          await loadHistory(current, token, abort.signal);
-          if (!isCurrent() || abort.signal.aborted) return;
-          state = "ready";
-          retryDelay = 500;
-          flush();
+      switch (frame.type) {
+        case "ready":
+          clearTimeout(readyTimer);
+          state = "syncing";
           notify();
-        } catch (error) {
-          if (!isCurrent()) return;
-          trace("HTTP", "Ошибка сверки истории", { error: error.message }, true);
-          if (error.status === 401 || error.status === 404) halt("blocked");
-          else current.close();
-        }
-        return;
-      }
-      if (frame.type === "message.created" || frame.type === "message.accepted") {
-        merge(frame.message);
-        if (frame.type === "message.accepted") {
-          pending.delete(frame.message.client_message_id);
-        }
-        notify();
-      } else if (frame.type === "error") {
-        const item = [...pending.values()].find(x => x.requestID === frame.request_id);
-        if (item) {
-          item.requestID = null;
-	          item.error = frame.error || frame.code;
+          try {
+            await synchronize(current, token, abort.signal);
+            if (!isCurrent() || abort.signal.aborted) return;
+            state = "ready";
+            retryDelay = 500;
+            flush();
+            notify();
+            onActivity(frame);
+          } catch (error) {
+            if (!isCurrent()) return;
+            if (error.status === 401 || error.status === 404) halt("blocked");
+            else current.close();
+          }
+          break;
+        case "message.created":
+        case "message.updated":
+        case "message.accepted":
+          merge(frame.message);
+          if (frame.type === "message.accepted") pending.delete(frame.message.client_message_id);
           notify();
+          onActivity(frame);
+          break;
+        case "read.updated":
+          if (mergeRead(frame.read.user_id, frame.read.last_read_seq)) notify();
+          onActivity(frame);
+          break;
+        case "error": {
+          const item = [...pending.values()].find(entry => entry.requestID === frame.request_id);
+          if (item) {
+            item.requestID = null;
+            item.error = frame.error || frame.code;
+            notify();
+          }
+          break;
         }
       }
     };
@@ -157,9 +163,9 @@ export function createChatClient({
     current.onclose = event => {
       clearTimeout(readyTimer);
       if (!isCurrent()) return;
-      trace("WS", "Соединение закрыто", { code: event.code, reason: event.reason }, event.code !== 1000);
       abort.abort();
       socket = null;
+      loading = false;
       resetAttempts();
       if (event.code === 1008) {
         halt("blocked");
@@ -170,33 +176,51 @@ export function createChatClient({
       retryTimer = setTimeout(connect, retryDelay);
       retryDelay = Math.min(retryDelay * 2, 10000);
     };
-
-    current.onerror = () => {
-      if (isCurrent()) trace("WS", "Ошибка соединения", {}, true);
-    };
   }
 
   return {
     getState,
     start() {
-      if (!stopped) return;
-      stopped = false;
-      connect();
+      if (stopped) {
+        stopped = false;
+        connect();
+      }
     },
     stop() {
       halt("stopped");
     },
-    send(body, clientMessageID = crypto.randomUUID()) {
-      const existing = pending.get(clientMessageID);
-      if (existing) {
-        if (existing.body !== body) throw new Error("У этого ключа уже есть неподтверждённое сообщение.");
-        flush();
-        return clientMessageID;
+    async loadOlder() {
+      if (state !== "ready" || loading || !before) return;
+      const current = socket;
+      const signal = controller.signal;
+      loading = true;
+      notify();
+      try {
+        const page = await getPage(chatID, { token: getToken(), before, signal });
+        if (socket === current && !signal.aborted) applyPage(page);
+      } finally {
+        if (socket === current) {
+          loading = false;
+          notify();
+        }
       }
+    },
+    updateMessage(message) {
+      merge(message);
+      notify();
+    },
+    updateReads(items) {
+      let changed = false;
+      for (const item of items) {
+        if (mergeRead(item.id, item.last_read_seq)) changed = true;
+      }
+      if (changed) notify();
+    },
+    send(body) {
+      const clientMessageID = newID();
       pending.set(clientMessageID, { clientMessageID, body, requestID: null, error: null });
       flush();
       notify();
-      return clientMessageID;
     },
     retry(clientMessageID) {
       const item = pending.get(clientMessageID);
