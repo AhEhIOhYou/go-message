@@ -4,12 +4,23 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/AhEhIOhYou/go-message/internal/apperr"
 	"github.com/AhEhIOhYou/go-message/internal/messages"
 	"github.com/jackc/pgx/v5"
 )
+
+var searchEscaper = strings.NewReplacer(
+	"!", "!!",
+	"%", "!%",
+	"_", "!_",
+)
+
+func substringPattern(text string) string {
+	return "%" + searchEscaper.Replace(text) + "%"
+}
 
 func (r *Repository) History(
 	ctx context.Context,
@@ -74,11 +85,24 @@ func (r *Repository) History(
 			`
 			args := []any{query.ChatID, query.Limit}
 
+			if query.Search != "" {
+				args = append(args, substringPattern(query.Search))
+
+				sql += fmt.Sprintf(
+					" AND body ILIKE $%d ESCAPE '!'",
+					len(args),
+				)
+			}
+
 			if query.Before != "" {
-				sql += `
-					AND (created_at, id) < ($3::timestamptz, $4::uuid)
-				`
 				args = append(args, beforeTime, query.Before)
+
+				sql += fmt.Sprintf(`
+					AND (created_at, id) < (
+						$%d::timestamptz,
+						$%d::uuid
+					)
+				`, len(args)-1, len(args))
 			}
 
 			sql += `

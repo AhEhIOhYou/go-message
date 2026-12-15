@@ -3,6 +3,7 @@ package messages
 import (
 	"context"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/AhEhIOhYou/go-message/internal/apperr"
 )
@@ -14,6 +15,7 @@ var ErrInvalidHistoryQuery = &apperr.Error{
 type HistoryQuery struct {
 	ChatID string
 	Before string
+	Search string
 	Limit  int
 }
 
@@ -37,7 +39,29 @@ func (s *Service) History(
 
 	query.ChatID = strings.ToLower(query.ChatID)
 	query.Before = strings.ToLower(query.Before)
+	query.Search = strings.TrimSpace(query.Search)
 
+	if !utf8.ValidString(query.Search) {
+		return HistoryPage{}, apperr.Invalid(
+			ErrInvalidHistoryQuery,
+			"q",
+			"q must contain valid UTF-8",
+		)
+	}
+	if strings.ContainsRune(query.Search, '\x00') {
+		return HistoryPage{}, apperr.Invalid(
+			ErrInvalidHistoryQuery,
+			"q",
+			"q must not contain null characters",
+		)
+	}
+	if utf8.RuneCountInString(query.Search) > 200 {
+		return HistoryPage{}, apperr.Invalid(
+			ErrInvalidHistoryQuery,
+			"q",
+			"q must contain at most 200 characters",
+		)
+	}
 	if !uuidPattern.MatchString(query.ChatID) {
 		return HistoryPage{}, apperr.Invalid(ErrInvalidHistoryQuery, "chat_id", "chat_id must be a UUID")
 	}

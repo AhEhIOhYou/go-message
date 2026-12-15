@@ -56,6 +56,14 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 	mux.Handle("POST /chats/groups", protectedJSON(chatshttp.CreateGroup(deps.Logger, deps.Chats)))
 	mux.Handle("POST /chats/direct", protectedJSON(chatshttp.OpenDirect(deps.Logger, deps.Chats)))
 	mux.Handle("GET /chats", protected(chatshttp.ListChats(deps.Logger, deps.Chats)))
+	mux.Handle(
+		"POST /chats/{chatID}/members",
+		protectedJSON(chatshttp.AddMember(deps.Logger, deps.Chats)),
+	)
+	mux.Handle(
+		"DELETE /chats/{chatID}/members/{userID}",
+		protected(chatshttp.RemoveMember(deps.Logger, deps.Chats)),
+	)
 
 	mux.Handle(
 		"POST /chats/{chatID}/messages",

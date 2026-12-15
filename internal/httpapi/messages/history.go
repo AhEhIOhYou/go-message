@@ -42,6 +42,7 @@ func History(
 		page, err := service.History(ctx, userID, messages.HistoryQuery{
 			ChatID: r.PathValue("chatID"),
 			Before: r.URL.Query().Get("before"),
+			Search: r.URL.Query().Get("q"),
 			Limit:  limit,
 		})
 

@@ -21,7 +21,7 @@ func (r *Repository) RemoveMember(
 	ctx context.Context,
 	actorID, chatID, userID string,
 ) error {
-	return r.changeMember(ctx, actorID, chatID, userID, false)
+	return r.changeMember(ctx, actorID, chatID, userID, true)
 }
 
 func (r *Repository) changeMember(
