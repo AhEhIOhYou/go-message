@@ -11,6 +11,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+const messageColumns = `
+	id::text, chat_id::text, author_id::text,
+	COALESCE(client_message_id::text, ''),
+	CASE WHEN deleted_at IS NULL THEN body ELSE '' END,
+	created_at, seq, edited_at, deleted_at, version
+`
+
 type Repository struct {
 	pool *pgxpool.Pool
 }
@@ -91,43 +98,36 @@ func (r *Repository) Create(
         VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5)
         ON CONFLICT ON CONSTRAINT messages_client_message_unique
         DO NOTHING
-        RETURNING
-            id::text,
-            chat_id::text,
-            author_id::text,
-            client_message_id::text,
-            body,
-            created_at,
-			seq
-    `, chatID, authorID, input.ClientMessageID, input.Body, lastSeq+1))
+            RETURNING `+
+		messageColumns,
+		chatID, authorID,
+		input.ClientMessageID,
+		input.Body, lastSeq+1,
+	),
+	)
 
 	created := err == nil
 
 	if errors.Is(err, pgx.ErrNoRows) {
 		message, err = scanMessage(tx.QueryRow(ctx, `
-            SELECT
-                id::text,
-                chat_id::text,
-                author_id::text,
-                client_message_id::text,
-                body,
-                created_at,
-				seq
-            FROM messages
-            WHERE chat_id = $1::uuid
-              AND author_id = $2::uuid
-              AND client_message_id = $3::uuid
-        `, chatID, authorID, input.ClientMessageID))
+			SELECT `+messageColumns+`
+			FROM messages
+			WHERE chat_id = $1::uuid
+			AND author_id = $2::uuid
+			AND client_message_id = $3::uuid
+			AND COALESCE(original_body_hash, sha256(convert_to(body, 'UTF8')))
+				= sha256(convert_to($4::text, 'UTF8'))
+		`, chatID, authorID, input.ClientMessageID, input.Body))
+
+		if errors.Is(err, pgx.ErrNoRows) {
+			return messages.SendResult{}, messages.ErrIdempotencyConflict
+		}
 	}
 
 	if err != nil {
 		return messages.SendResult{}, fmt.Errorf(
 			"create or find message: %w", err,
 		)
-	}
-
-	if message.Body != input.Body {
-		return messages.SendResult{}, messages.ErrIdempotencyConflict
 	}
 
 	if created {
@@ -164,6 +164,9 @@ func scanMessage(row pgx.Row) (messages.Message, error) {
 		&message.Body,
 		&message.CreatedAt,
 		&message.Seq,
+		&message.EditedAt,
+		&message.DeletedAt,
+		&message.Version,
 	)
 
 	return message, err

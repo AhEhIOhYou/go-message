@@ -75,15 +75,7 @@ func (r *Repository) History(
 				}
 			}
 
-			sql := `
-				SELECT
-					id::text,
-					chat_id::text,
-					author_id::text,
-					COALESCE(client_message_id::text, ''),
-					body,
-					created_at,
-					seq
+			sql := `SELECT ` + messageColumns + `
 				FROM messages
 				WHERE chat_id = $1::uuid
 			`
@@ -91,7 +83,7 @@ func (r *Repository) History(
 
 			if query.Search != "" {
 				args = append(args, substringPattern(query.Search))
-				sql += fmt.Sprintf(" AND body ILIKE $%d ESCAPE '!'", len(args))
+				sql += fmt.Sprintf(" AND deleted_at IS NULL AND body ILIKE $%d ESCAPE '!'", len(args))
 			}
 
 			if query.Before != "" {

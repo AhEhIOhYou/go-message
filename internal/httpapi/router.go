@@ -93,6 +93,8 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 		"PUT /chats/{chatID}/read",
 		protectedJSON(messageshttp.MarkRead(deps.Logger, deps.Messages)),
 	)
+	mux.Handle("PATCH /chats/{chatID}/messages/{messageID}", protectedJSON(messageshttp.ChangeMessage(deps.Logger, deps.Messages)))
+	mux.Handle("DELETE /chats/{chatID}/messages/{messageID}", protected(messageshttp.ChangeMessage(deps.Logger, deps.Messages)))
 
 	mux.Handle("GET /chats/{chatID}/ws", deps.WebSocket)
 

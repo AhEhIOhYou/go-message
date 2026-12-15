@@ -187,3 +187,11 @@ func TestHTTPAndWebSocketErrorsMatch(t *testing.T) {
 		})
 	}
 }
+
+func (errorRepository) Edit(context.Context, string, string, string, string) (messages.Message, error) {
+	panic("unexpected Edit")
+}
+
+func (errorRepository) Delete(context.Context, string, string, string) (messages.Message, error) {
+	panic("unexpected Delete")
+}

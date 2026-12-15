@@ -28,6 +28,7 @@ func (r *Repository) ListForUser(
 				WHERE unread.chat_id = c.id
 				AND unread.seq > mine.last_read_seq
 				AND unread.author_id <> mine.user_id
+				AND unread.deleted_at IS NULL
 			) AS unread_count,
 			peer_member.last_read_seq
 		FROM chat_members AS mine
@@ -41,7 +42,7 @@ func (r *Repository) ListForUser(
 		LEFT JOIN LATERAL (
 			SELECT id, author_id, body, created_at, seq
 			FROM messages
-			WHERE chat_id = c.id
+			WHERE chat_id = c.id AND deleted_at IS NULL
 			ORDER BY seq DESC
 			LIMIT 1
 		) AS last ON true

@@ -383,3 +383,11 @@ func (unusedChatService) RenameGroup(context.Context, string, string, string) er
 func (unusedChatService) GrantAdmin(context.Context, string, string, string) error {
 	panic("unexpected admin grant")
 }
+
+func (unusedMessageService) Edit(context.Context, string, string, string, string) (messages.Message, error) {
+	panic("unexpected Edit")
+}
+
+func (unusedMessageService) Delete(context.Context, string, string, string) error {
+	panic("unexpected Delete")
+}

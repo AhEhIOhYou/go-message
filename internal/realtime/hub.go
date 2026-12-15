@@ -11,6 +11,7 @@ const subscriberBuffer = 32
 
 const (
 	EventMessageCreated = "message.created"
+	EventMessageUpdated = "message.updated"
 	EventReadUpdated    = "read.updated"
 )
 
@@ -120,6 +121,13 @@ func (h *Hub) MemberRemoved(chatID, userID string) {
 func (h *Hub) MessageCreated(message messages.Message) {
 	h.publish(message.ChatID, Event{
 		Type:    EventMessageCreated,
+		Message: message,
+	})
+}
+
+func (h *Hub) MessageUpdated(message messages.Message) {
+	h.publish(message.ChatID, Event{
+		Type:    EventMessageUpdated,
 		Message: message,
 	})
 }

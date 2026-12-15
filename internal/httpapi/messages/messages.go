@@ -17,15 +17,27 @@ type MessageService interface {
 		string,
 		messages.SendInput,
 	) (messages.SendResult, error)
+
 	History(
 		context.Context,
 		string,
 		messages.HistoryQuery,
 	) (messages.HistoryPage, error)
+
 	MarkRead(
 		context.Context,
 		string, string, string,
 	) (int64, error)
+
+	Edit(
+		context.Context,
+		string, string, string, string,
+	) (messages.Message, error)
+	
+	Delete(
+		context.Context, 
+		string, string, string,
+	) error
 }
 
 type messageResponse struct {
@@ -35,6 +47,9 @@ type messageResponse struct {
 	ClientMessageID string    `json:"client_message_id,omitempty"`
 	Body            string    `json:"body"`
 	CreatedAt       time.Time `json:"created_at"`
+	EditedAt  *time.Time `json:"edited_at,omitempty"`
+	DeletedAt *time.Time `json:"deleted_at,omitempty"`
+	Version   int64      `json:"version"`
 	Seq 			int64 `json:"seq"`
 }
 
@@ -77,21 +92,26 @@ func SendMessage(
 			return
 		}
 
-		message := result.Message
-
 		status := http.StatusOK
 		if result.Created {
 			status = http.StatusCreated
 		}
 
-		httpx.RespondJSON(logger, w, r, status, messageResponse{
-			ID:              message.ID,
-			ChatID:          message.ChatID,
-			AuthorID:        message.AuthorID,
-			ClientMessageID: message.ClientMessageID,
-			Body:            message.Body,
-			CreatedAt:       message.CreatedAt,
-			Seq:       message.Seq,
-		})
+		httpx.RespondJSON(logger, w, r, status, toMessageResponse(result.Message))
+	}
+}
+
+func toMessageResponse(m messages.Message) messageResponse {
+	return messageResponse{
+		ID:              m.ID,
+		ChatID:          m.ChatID,
+		AuthorID:        m.AuthorID,
+		ClientMessageID: m.ClientMessageID,
+		Body:            m.Body,
+		CreatedAt:       m.CreatedAt,
+		Seq:             m.Seq,
+		EditedAt:        m.EditedAt,
+		DeletedAt:       m.DeletedAt,
+		Version:         m.Version,
 	}
 }

@@ -34,6 +34,9 @@ type Message struct {
 	Body            string
 	ClientMessageID string
 	CreatedAt       time.Time
+	EditedAt  *time.Time
+	DeletedAt *time.Time
+	Version   int64
 	Seq				int64
 }
 
@@ -54,20 +57,32 @@ type Repository interface {
 		chatID string,
 		input SendInput,
 	) (SendResult, error)
+
 	History(
 		ctx context.Context,
 		userID string,
 		query HistoryQuery,
 	) ([]Message, error)
+
 	MarkRead(
 		ctx context.Context,
 		userID, chatID, messageID string,
 	) (int64, error)
+
+	Edit(
+		ctx context.Context,
+		 actorID, chatID, messageID, body string,
+	) (Message, error)
+
+	Delete(ctx context.Context,
+		actorID, chatID, messageID string,
+	) (Message, error)
 }
 
 type Publisher interface {
 	MessageCreated(Message)
 	ReadUpdated(ReadState)
+	MessageUpdated(Message)
 }
 
 type Service struct {
@@ -108,14 +123,8 @@ func (s *Service) Send(
 	if !uuidPattern.MatchString(input.ClientMessageID) {
 		return SendResult{}, apperr.Invalid(ErrInvalidMessage, "client_message_id", "client_message_id must be a UUID")
 	}
-	if !utf8.ValidString(input.Body) {
-		return SendResult{}, apperr.Invalid(ErrInvalidMessage, "body", "message body must contain valid UTF-8")
-	}
-	if strings.TrimSpace(input.Body) == "" {
-		return SendResult{}, apperr.Invalid(ErrInvalidMessage, "body", "message body must not be blank")
-	}
-	if utf8.RuneCountInString(input.Body) > 4000 {
-		return SendResult{}, apperr.Invalid(ErrInvalidMessage, "body", "message body must contain at most 4000 characters")
+	if err := validateBody(input.Body); err != nil {
+		 return SendResult{}, err 
 	}
 
 	result, err := s.repository.Create(
@@ -133,4 +142,20 @@ func (s *Service) Send(
 	}
 
 	return result, nil
+}
+
+func validateBody(body string) error {
+	if !utf8.ValidString(body) {
+		return apperr.Invalid(ErrInvalidMessage, "body", "message body must contain valid UTF-8")
+	}
+	if strings.ContainsRune(body, '\x00') {
+		return apperr.Invalid(ErrInvalidMessage, "body", "message body must not contain null characters")
+	}
+	if strings.TrimSpace(body) == "" {
+		return apperr.Invalid(ErrInvalidMessage, "body", "message body must not be blank")
+	}
+	if utf8.RuneCountInString(body) > 4000 {
+		return apperr.Invalid(ErrInvalidMessage, "body", "message body must contain at most 4000 characters")
+	}
+	return nil
 }

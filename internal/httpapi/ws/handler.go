@@ -161,7 +161,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 
 			switch event.Type {
-				case realtime.EventMessageCreated:
+				case realtime.EventMessageCreated, realtime.EventMessageUpdated:
 					outgoing = messageFrame(event.Type, "", event.Message)
 
 				case realtime.EventReadUpdated:

@@ -40,6 +40,9 @@ type messageDTO struct {
 	ClientMessageID string    `json:"client_message_id,omitempty"`
 	Body            string    `json:"body"`
 	CreatedAt       time.Time `json:"created_at"`
+	EditedAt  *time.Time `json:"edited_at,omitempty"`
+	DeletedAt *time.Time `json:"deleted_at,omitempty"`
+	Version   int64      `json:"version"`
 	Seq 			int64 `json:"seq"`
 }
 
@@ -60,6 +63,9 @@ func messageFrame(kind, requestID string, message messages.Message) serverFrame 
 			ClientMessageID: message.ClientMessageID,
 			Body:            message.Body,
 			CreatedAt:       message.CreatedAt,
+			EditedAt:  message.EditedAt,
+			DeletedAt: message.DeletedAt,
+			Version:   message.Version,
 			Seq:       message.Seq,
 		},
 	}
