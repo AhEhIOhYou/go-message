@@ -8,6 +8,7 @@ import (
 	authhttp "github.com/AhEhIOhYou/go-message/internal/httpapi/auth"
 	chatshttp "github.com/AhEhIOhYou/go-message/internal/httpapi/chats"
 	messageshttp "github.com/AhEhIOhYou/go-message/internal/httpapi/messages"
+	usershttp "github.com/AhEhIOhYou/go-message/internal/httpapi/users"
 )
 
 type Dependencies struct {
@@ -19,6 +20,7 @@ type Dependencies struct {
 	Chats         chatshttp.ChatService
 	Messages      messageshttp.MessageService
 	WebSocket     http.Handler
+	Users usershttp.ProfileService
 }
 
 func NewRouter(deps Dependencies) (http.Handler, error) {
@@ -29,7 +31,8 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 		deps.Tokens == nil ||
 		deps.Chats == nil ||
 		deps.Messages == nil ||
-		deps.WebSocket == nil {
+		deps.WebSocket == nil ||
+		deps.Users == nil {
 		return nil, errors.New("httpapi: router dependencies are incomplete")
 	}
 
@@ -51,7 +54,10 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 
 	mux.Handle("POST /auth/register", jsonBody(authhttp.Register(deps.Logger, deps.Registrar)))
 	mux.Handle("POST /auth/login", jsonBody(authhttp.Login(deps.Logger, deps.Authenticator, deps.Tokens)))
-	mux.Handle("GET /me", protected(authhttp.Me(deps.Logger)))
+
+	mux.Handle("GET /me", protected(usershttp.Me(deps.Logger, deps.Users)))
+	mux.Handle("PUT /me/username", protectedJSON(usershttp.SetUsername(deps.Logger, deps.Users)))
+	mux.Handle("GET /users", protected(usershttp.Search(deps.Logger, deps.Users)))
 
 	mux.Handle("POST /chats/groups", protectedJSON(chatshttp.CreateGroup(deps.Logger, deps.Chats)))
 	mux.Handle("POST /chats/direct", protectedJSON(chatshttp.OpenDirect(deps.Logger, deps.Chats)))
@@ -64,7 +70,6 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 		"DELETE /chats/{chatID}/members/{userID}",
 		protected(chatshttp.RemoveMember(deps.Logger, deps.Chats)),
 	)
-
 	mux.Handle(
 		"POST /chats/{chatID}/messages",
 		protectedJSON(messageshttp.SendMessage(deps.Logger, deps.Messages)))
@@ -72,7 +77,6 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 		"GET /chats/{chatID}/messages",
 		protected(messageshttp.History(deps.Logger, deps.Messages)),
 	)
-
 	mux.Handle("GET /chats/{chatID}/ws", deps.WebSocket)
 
 	mux.Handle(

@@ -20,6 +20,9 @@ import (
 	messagespostgres "github.com/AhEhIOhYou/go-message/internal/messages/postgres"
 
 	wshttp "github.com/AhEhIOhYou/go-message/internal/httpapi/ws"
+
+	usersapp "github.com/AhEhIOhYou/go-message/internal/users"
+	userspostgres "github.com/AhEhIOhYou/go-message/internal/users/postgres"
 )
 
 func run(ctx context.Context, logger *slog.Logger) error {
@@ -72,6 +75,9 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	groupRepository := chatspostgres.NewRepository(pool)
 	chatService := chats.NewService(groupRepository, hub)
 
+	profileRepo := userspostgres.NewRepository(pool)
+	profileService := usersapp.NewService(profileRepo)
+
 	handler, err := httpapi.NewRouter(httpapi.Dependencies{
 		Logger:        logger,
 		Database:      pool,
@@ -81,6 +87,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		Chats:         chatService,
 		Messages:      messageService,
 		WebSocket:     socketHandler,
+		Users:         profileService,
 	})
 	if err != nil {
 		return fmt.Errorf("create HTTP router: %w", err)

@@ -14,6 +14,7 @@ import (
 	"github.com/AhEhIOhYou/go-message/internal/chats"
 	"github.com/AhEhIOhYou/go-message/internal/httpapi"
 	"github.com/AhEhIOhYou/go-message/internal/messages"
+	"github.com/AhEhIOhYou/go-message/internal/users"
 )
 
 type healthyDatabase struct{}
@@ -324,10 +325,42 @@ func newTestRouter(t *testing.T, deps httpapi.Dependencies) http.Handler {
 		})
 	}
 
+	if deps.Users == nil {
+		deps.Users = unusedProfileService{}
+	}
+
 	router, err := httpapi.NewRouter(deps)
 	if err != nil {
 		t.Fatalf("create test router: %v", err)
 	}
 
 	return router
+}
+
+type unusedProfileService struct{}
+
+func (unusedProfileService) Profile(context.Context, string) (users.PublicProfile, error) {
+	panic("unexpected profile lookup")
+}
+
+func (unusedProfileService) SetUsername(context.Context, string, string) error {
+	panic("unexpected username update")
+}
+
+func (unusedProfileService) SearchByUsername(context.Context, string) ([]users.PublicProfile, error) {
+	panic("unexpected user search")
+}
+
+type meProfileService struct {
+	unusedProfileService
+}
+
+func (meProfileService) Profile(
+	_ context.Context,
+	userID string,
+) (users.PublicProfile, error) {
+	return users.PublicProfile{
+		ID:          userID,
+		DisplayName: "Test User",
+	}, nil
 }
