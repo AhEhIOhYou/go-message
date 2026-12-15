@@ -13,6 +13,12 @@ var ErrReadTargetUnavailable = &apperr.Error{
 	Message: "chat or message not found",
 }
 
+type ReadState struct {
+	ChatID      string
+	UserID      string
+	LastReadSeq int64
+}
+
 func (s *Service) MarkRead(
 	ctx context.Context,
 	userID, chatID, messageID string,
@@ -34,5 +40,16 @@ func (s *Service) MarkRead(
 		return 0, apperr.Invalid(nil, "message_id", "message_id must be a UUID")
 	}
 
-	return s.repository.MarkRead(ctx, userID, chatID, messageID)
+	seq, err := s.repository.MarkRead(ctx, userID, chatID, messageID)
+	if err != nil {
+		return 0, err
+	}
+
+	s.publisher.ReadUpdated(ReadState{
+		ChatID:      chatID,
+		UserID:      userID,
+		LastReadSeq: seq,
+	})
+
+	return seq, nil
 }

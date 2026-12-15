@@ -60,6 +60,7 @@ type participantResponse struct {
 	DisplayName string    `json:"display_name"`
 	Role        string    `json:"role"`
 	JoinedAt    time.Time `json:"joined_at"`
+	LastReadSeq int64 `json:"last_read_seq"`
 }
 
 func CreateGroup(
@@ -192,6 +193,7 @@ func ListMembers(logger *slog.Logger, service ChatService) http.HandlerFunc {
 				DisplayName: member.DisplayName,
 				Role:        member.Role,
 				JoinedAt:    member.JoinedAt,
+				LastReadSeq: member.LastReadSeq,
 			})
 		}
 

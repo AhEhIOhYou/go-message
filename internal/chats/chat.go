@@ -37,6 +37,7 @@ type ChatParticipant struct {
 	users.PublicProfile
 	Role     string
 	JoinedAt time.Time
+	LastReadSeq int64
 }
 
 type ChatSummary struct {

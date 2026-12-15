@@ -67,6 +67,7 @@ type Repository interface {
 
 type Publisher interface {
 	MessageCreated(Message)
+	ReadUpdated(ReadState)
 }
 
 type Service struct {

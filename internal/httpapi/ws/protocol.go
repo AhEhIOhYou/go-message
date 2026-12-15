@@ -22,6 +22,7 @@ type serverFrame struct {
 	Error     string      `json:"error,omitempty"`
 	Field     string      `json:"field,omitempty"`
 	Message   *messageDTO `json:"message,omitempty"`
+	Read *readStateDTO `json:"read,omitempty"`
 }
 
 func errorFrame(requestID string, err error) serverFrame {
@@ -40,6 +41,12 @@ type messageDTO struct {
 	Body            string    `json:"body"`
 	CreatedAt       time.Time `json:"created_at"`
 	Seq 			int64 `json:"seq"`
+}
+
+type readStateDTO struct {
+	ChatID      string `json:"chat_id"`
+	UserID      string `json:"user_id"`
+	LastReadSeq int64  `json:"last_read_seq"`
 }
 
 func messageFrame(kind, requestID string, message messages.Message) serverFrame {

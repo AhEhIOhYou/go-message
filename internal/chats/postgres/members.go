@@ -128,7 +128,7 @@ func (r *Repository) ListMembers(
 ) ([]chats.ChatParticipant, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT u.id::text, u.username, u.display_name,
-		       member.role, member.joined_at
+			member.role, member.joined_at, member.last_read_seq
 		FROM chat_members AS viewer
 		JOIN chats AS c ON c.id = viewer.chat_id AND c.kind = 'group'
 		JOIN chat_members AS member ON member.chat_id = c.id
@@ -148,7 +148,7 @@ func (r *Repository) ListMembers(
 		var item chats.ChatParticipant
 		if err := rows.Scan(
 			&item.ID, &item.Username, &item.DisplayName,
-			&item.Role, &item.JoinedAt,
+			&item.Role, &item.JoinedAt, &item.LastReadSeq,
 		); err != nil {
 			return nil, fmt.Errorf("scan group member: %w", err)
 		}

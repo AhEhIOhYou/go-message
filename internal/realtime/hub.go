@@ -9,9 +9,15 @@ import (
 
 const subscriberBuffer = 32
 
+const (
+	EventMessageCreated = "message.created"
+	EventReadUpdated    = "read.updated"
+)
+
 type Event struct {
 	Type    string
 	Message messages.Message
+	Read    messages.ReadState
 }
 
 type Hub struct {
@@ -112,15 +118,24 @@ func (h *Hub) MemberRemoved(chatID, userID string) {
 }
 
 func (h *Hub) MessageCreated(message messages.Message) {
-	event := Event{
-		Type:    "message.created",
+	h.publish(message.ChatID, Event{
+		Type:    EventMessageCreated,
 		Message: message,
-	}
+	})
+}
 
+func (h *Hub) ReadUpdated(state messages.ReadState) {
+	h.publish(state.ChatID, Event{
+		Type: EventReadUpdated,
+		Read: state,
+	})
+}
+
+func (h *Hub) publish(chatID string, event Event) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	subscribers := h.rooms[message.ChatID]
+	subscribers := h.rooms[chatID]
 
 	for queue := range subscribers {
 		select {
@@ -132,7 +147,7 @@ func (h *Hub) MessageCreated(message messages.Message) {
 	}
 
 	if len(subscribers) == 0 {
-		delete(h.rooms, message.ChatID)
+		delete(h.rooms, chatID)
 	}
 }
 
