@@ -2,19 +2,25 @@ package messages
 
 import (
 	"context"
-	"errors"
 	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/AhEhIOhYou/go-message/internal/apperr"
 )
 
 var (
-	ErrInvalidMessage      = errors.New("invalid message")
-	ErrChatUnavailable     = errors.New("chat not found or inaccessible")
-	ErrIdempotencyConflict = errors.New(
-		"client message ID already used with another body",
-	)
+	ErrInvalidMessage = &apperr.Error{
+		Kind: apperr.Validation, Code: "validation_error", Message: "invalid message",
+	}
+	ErrChatUnavailable = &apperr.Error{
+		Kind: apperr.NotFound, Code: "chat_not_found", Message: "chat not found",
+	}
+	ErrIdempotencyConflict = &apperr.Error{
+		Kind: apperr.Conflict, Code: "idempotency_conflict", Field: "client_message_id",
+		Message: "client_message_id already used with another body",
+	}
 )
 
 var uuidPattern = regexp.MustCompile(
@@ -90,12 +96,20 @@ func (s *Service) Send(
 		return SendResult{}, ErrChatUnavailable
 	}
 
-	if !uuidPattern.MatchString(chatID) ||
-		!uuidPattern.MatchString(input.ClientMessageID) ||
-		!utf8.ValidString(input.Body) ||
-		strings.TrimSpace(input.Body) == "" ||
-		utf8.RuneCountInString(input.Body) > 4000 {
-		return SendResult{}, ErrInvalidMessage
+	if !uuidPattern.MatchString(chatID) {
+		return SendResult{}, apperr.Invalid(ErrInvalidMessage, "chat_id", "chat_id must be a UUID")
+	}
+	if !uuidPattern.MatchString(input.ClientMessageID) {
+		return SendResult{}, apperr.Invalid(ErrInvalidMessage, "client_message_id", "client_message_id must be a UUID")
+	}
+	if !utf8.ValidString(input.Body) {
+		return SendResult{}, apperr.Invalid(ErrInvalidMessage, "body", "message body must contain valid UTF-8")
+	}
+	if strings.TrimSpace(input.Body) == "" {
+		return SendResult{}, apperr.Invalid(ErrInvalidMessage, "body", "message body must not be blank")
+	}
+	if utf8.RuneCountInString(input.Body) > 4000 {
+		return SendResult{}, apperr.Invalid(ErrInvalidMessage, "body", "message body must contain at most 4000 characters")
 	}
 
 	result, err := s.repository.Create(

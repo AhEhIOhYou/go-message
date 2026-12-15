@@ -2,8 +2,6 @@ package chatshttp
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -16,6 +14,8 @@ type ChatService interface {
 	CreateGroup(context.Context, string, string) (chats.Chat, error)
 	ListForUser(context.Context, string) ([]chats.Chat, error)
 	OpenDirect(context.Context, string, string) (chats.Chat, error)
+	AddMember(context.Context, string, string, string) error
+	RemoveMember(context.Context, string, string, string) error
 }
 
 type chatResponse struct {
@@ -42,16 +42,7 @@ func CreateGroup(
 		}
 
 		if err := httpx.DecodeJSON(w, r, &request); err != nil {
-			status := http.StatusBadRequest
-			message := "invalid JSON body"
-
-			var sizeErr *http.MaxBytesError
-			if errors.As(err, &sizeErr) {
-				status = http.StatusRequestEntityTooLarge
-				message = "request body is too large"
-			}
-
-			httpx.RespondJSON(logger, w, r, status, httpx.ErrorResponse{Error: message})
+			httpx.RespondDecodeError(logger, w, r, err)
 			return
 		}
 
@@ -60,32 +51,7 @@ func CreateGroup(
 
 		chat, err := service.CreateGroup(ctx, creatorID, request.Title)
 		if err != nil {
-			switch {
-			case errors.Is(err, chats.ErrInvalidTitle):
-				httpx.RespondJSON(logger, w, r, http.StatusBadRequest,
-					httpx.ErrorResponse{Error: "title must contain 1–100 characters"})
-
-			case errors.Is(err, chats.ErrCreatorNotFound):
-				httpx.Unauthorized(logger, w, r)
-
-			case errors.Is(err, context.Canceled):
-				return
-
-			case errors.Is(err, context.DeadlineExceeded):
-				httpx.RespondJSON(logger, w, r, http.StatusServiceUnavailable,
-					httpx.ErrorResponse{Error: "chat creation temporarily unavailable"})
-
-			default:
-				requestID, _ := httpx.RequestID(r.Context())
-				logger.Error("group creation failed",
-					"request_id", requestID,
-					"error_type", fmt.Sprintf("%T", err),
-				)
-
-				httpx.RespondJSON(logger, w, r, http.StatusInternalServerError,
-					httpx.ErrorResponse{Error: "internal server error"})
-			}
-
+			httpx.RespondError(logger, w, r, "chats.create_group", err)
 			return
 		}
 
@@ -115,25 +81,7 @@ func ListChats(
 
 		result, err := service.ListForUser(ctx, userID)
 		if err != nil {
-			switch {
-			case errors.Is(err, context.Canceled):
-				return
-
-			case errors.Is(err, context.DeadlineExceeded):
-				httpx.RespondJSON(logger, w, r, http.StatusServiceUnavailable,
-					httpx.ErrorResponse{Error: "chat list temporarily unavailable"})
-
-			default:
-				requestID, _ := httpx.RequestID(r.Context())
-				logger.Error("list chats failed",
-					"request_id", requestID,
-					"error_type", fmt.Sprintf("%T", err),
-				)
-
-				httpx.RespondJSON(logger, w, r, http.StatusInternalServerError,
-					httpx.ErrorResponse{Error: "internal server error"})
-			}
-
+			httpx.RespondError(logger, w, r, "chats.list", err)
 			return
 		}
 

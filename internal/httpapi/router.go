@@ -34,6 +34,7 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 	}
 
 	mux := http.NewServeMux()
+	mux.Handle("GET /{$}", http.RedirectHandler("/assets/", http.StatusTemporaryRedirect))
 
 	jsonBody := func(handler http.Handler) http.Handler {
 		return requireJSON(deps.Logger, handler)
@@ -66,5 +67,13 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 
 	mux.Handle("GET /chats/{chatID}/ws", deps.WebSocket)
 
-	return withRequestID(withAccessLog(deps.Logger, mux)), nil
+	mux.Handle(
+		"GET /assets/",
+		http.StripPrefix(
+			"/assets/",
+			http.FileServer(http.Dir("web")),
+		),
+	)
+
+	return withRequestID(deps.Logger, withAccessLog(deps.Logger, mux)), nil
 }

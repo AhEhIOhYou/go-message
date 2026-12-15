@@ -2,8 +2,6 @@ package authhttp
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -41,16 +39,7 @@ func Login(
 
 		var request loginRequest
 		if err := httpx.DecodeJSON(w, r, &request); err != nil {
-			status := http.StatusBadRequest
-			message := "invalid JSON body"
-
-			var sizeErr *http.MaxBytesError
-			if errors.As(err, &sizeErr) {
-				status = http.StatusRequestEntityTooLarge
-				message = "request body is too large"
-			}
-
-			httpx.RespondJSON(logger, w, r, status, httpx.ErrorResponse{Error: message})
+			httpx.RespondDecodeError(logger, w, r, err)
 			return
 		}
 
@@ -63,32 +52,13 @@ func Login(
 		})
 
 		if err != nil {
-			switch {
-			case errors.Is(err, auth.ErrInvalidCredentials):
-				httpx.RespondJSON(logger, w, r, http.StatusUnauthorized,
-					httpx.ErrorResponse{Error: "invalid email or password"})
-
-			case errors.Is(err, context.Canceled):
-				return
-
-			case errors.Is(err, context.DeadlineExceeded):
-				httpx.RespondJSON(logger, w, r, http.StatusServiceUnavailable,
-					httpx.ErrorResponse{Error: "login temporarily unavailable"})
-
-			default:
-				logLoginError(logger, r, err)
-				httpx.RespondJSON(logger, w, r, http.StatusInternalServerError,
-					httpx.ErrorResponse{Error: "internal server error"})
-			}
-
+			httpx.RespondError(logger, w, r, "auth.login", err)
 			return
 		}
 
 		accessToken, err := tokens.Issue(user.ID)
 		if err != nil {
-			logLoginError(logger, r, err)
-			httpx.RespondJSON(logger, w, r, http.StatusInternalServerError,
-				httpx.ErrorResponse{Error: "internal server error"})
+			httpx.RespondError(logger, w, r, "auth.issue_token", err)
 			return
 		}
 
@@ -97,13 +67,4 @@ func Login(
 			TokenType:   "Bearer",
 		})
 	}
-}
-
-func logLoginError(logger *slog.Logger, r *http.Request, err error) {
-	requestID, _ := httpx.RequestID(r.Context())
-
-	logger.Error("login failed",
-		"request_id", requestID,
-		"error_type", fmt.Sprintf("%T", err),
-	)
 }

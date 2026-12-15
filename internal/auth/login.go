@@ -6,9 +6,13 @@ import (
 	"fmt"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/AhEhIOhYou/go-message/internal/apperr"
 )
 
-var ErrInvalidCredentials = errors.New("invalid email or password")
+var ErrInvalidCredentials = &apperr.Error{
+	Kind: apperr.Unauthorized, Code: "invalid_credentials", Message: "invalid email or password",
+}
 
 type LoginInput struct {
 	Email    string

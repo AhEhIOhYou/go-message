@@ -2,17 +2,26 @@ package chats
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/AhEhIOhYou/go-message/internal/apperr"
 )
 
 var (
-	ErrInvalidTitle    = errors.New("invalid chat title")
-	ErrCreatorNotFound = errors.New("chat creator not found")
-	ErrInvalidPeer     = errors.New("invalid chat participant")
-	ErrPeerNotFound    = errors.New("chat participant not found")
+	ErrInvalidTitle = &apperr.Error{
+		Kind: apperr.Validation, Code: "validation_error", Field: "title", Message: "title must contain 1-100 characters",
+	}
+	ErrCreatorNotFound = &apperr.Error{
+		Kind: apperr.Unauthorized, Code: "authentication_required", Message: "authentication required",
+	}
+	ErrInvalidPeer = &apperr.Error{
+		Kind: apperr.Validation, Code: "validation_error", Field: "user_id", Message: "invalid chat participant",
+	}
+	ErrPeerNotFound = &apperr.Error{
+		Kind: apperr.NotFound, Code: "user_not_found", Message: "user not found",
+	}
 )
 
 type Chat struct {
@@ -43,14 +52,31 @@ type Repository interface {
 		creatorID string,
 		peerID string,
 	) (Chat, error)
+
+	AddMember(
+		ctx context.Context,
+		actorID, chatID, userID string,
+	) error
+
+	RemoveMember(
+		ctx context.Context,
+		actorID, chatID, userID string,
+	) error
 }
 
 type Service struct {
-	repository Repository
+	repository   Repository
+	memberEvents MemberEvents
 }
 
-func NewService(repository Repository) *Service {
-	return &Service{repository: repository}
+func NewService(
+	repository Repository,
+	memberEvents MemberEvents,
+) *Service {
+	return &Service{
+		repository:   repository,
+		memberEvents: memberEvents,
+	}
 }
 
 func (s *Service) CreateGroup(
@@ -67,8 +93,10 @@ func (s *Service) CreateGroup(
 	}
 
 	title = strings.TrimSpace(title)
-	if !utf8.ValidString(title) ||
-		utf8.RuneCountInString(title) < 1 ||
+	if !utf8.ValidString(title) {
+		return Chat{}, apperr.Invalid(ErrInvalidTitle, "title", "title must contain valid UTF-8")
+	}
+	if utf8.RuneCountInString(title) < 1 ||
 		utf8.RuneCountInString(title) > 100 {
 		return Chat{}, ErrInvalidTitle
 	}
@@ -85,7 +113,7 @@ func (s *Service) ListForUser(
 	}
 
 	if userID == "" {
-		return nil, errors.New("user ID is required")
+		return nil, ErrCreatorNotFound
 	}
 
 	return s.repository.ListForUser(ctx, userID)

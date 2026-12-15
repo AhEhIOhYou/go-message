@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AhEhIOhYou/go-message/internal/apperr"
 	"github.com/AhEhIOhYou/go-message/internal/auth"
 	"github.com/AhEhIOhYou/go-message/internal/httpapi"
 	"github.com/AhEhIOhYou/go-message/internal/httpapi/httpx"
@@ -143,6 +144,8 @@ func TestRegisterHTTPFailures(t *testing.T) {
 		serviceErr  error
 		wantStatus  int
 		wantError   string
+		wantCode    string
+		wantField   string
 		wantCalls   int
 	}{
 		{
@@ -150,6 +153,7 @@ func TestRegisterHTTPFailures(t *testing.T) {
 			body:       validBody,
 			wantStatus: http.StatusUnsupportedMediaType,
 			wantError:  "Content-Type must be application/json",
+			wantCode:   "unsupported_media_type",
 		},
 		{
 			name:        "unsupported content type",
@@ -157,12 +161,14 @@ func TestRegisterHTTPFailures(t *testing.T) {
 			body:        validBody,
 			wantStatus:  http.StatusUnsupportedMediaType,
 			wantError:   "Content-Type must be application/json",
+			wantCode:    "unsupported_media_type",
 		},
 		{
 			name:        "empty body",
 			contentType: "application/json",
 			wantStatus:  http.StatusBadRequest,
 			wantError:   "invalid JSON body",
+			wantCode:    "invalid_json",
 		},
 		{
 			name:        "malformed JSON",
@@ -170,6 +176,7 @@ func TestRegisterHTTPFailures(t *testing.T) {
 			body:        `{"email":`,
 			wantStatus:  http.StatusBadRequest,
 			wantError:   "invalid JSON body",
+			wantCode:    "invalid_json",
 		},
 		{
 			name:        "unknown field",
@@ -177,6 +184,7 @@ func TestRegisterHTTPFailures(t *testing.T) {
 			body:        `{"unexpected": true}`,
 			wantStatus:  http.StatusBadRequest,
 			wantError:   "invalid JSON body",
+			wantCode:    "invalid_json",
 		},
 		{
 			name:        "multiple JSON values",
@@ -184,6 +192,7 @@ func TestRegisterHTTPFailures(t *testing.T) {
 			body:        validBody + `{}`,
 			wantStatus:  http.StatusBadRequest,
 			wantError:   "invalid JSON body",
+			wantCode:    "invalid_json",
 		},
 		{
 			name:        "body exceeds limit",
@@ -191,6 +200,7 @@ func TestRegisterHTTPFailures(t *testing.T) {
 			body:        `{"password":"` + strings.Repeat("a", 16*1024) + `"}`,
 			wantStatus:  http.StatusRequestEntityTooLarge,
 			wantError:   "request body is too large",
+			wantCode:    "body_too_large",
 		},
 		{
 			name:        "trailing whitespace exceeds limit",
@@ -198,6 +208,7 @@ func TestRegisterHTTPFailures(t *testing.T) {
 			body:        validBody + strings.Repeat(" ", 16*1024),
 			wantStatus:  http.StatusRequestEntityTooLarge,
 			wantError:   "request body is too large",
+			wantCode:    "body_too_large",
 		},
 		{
 			name:        "invalid registration data",
@@ -206,7 +217,21 @@ func TestRegisterHTTPFailures(t *testing.T) {
 			serviceErr:  fmt.Errorf("validate registration: %w", auth.ErrInvalidInput),
 			wantStatus:  http.StatusBadRequest,
 			wantError:   "invalid registration data",
+			wantCode:    "validation_error",
 			wantCalls:   1,
+		},
+		{
+			name:        "validation details through service wrapper",
+			contentType: "application/json",
+			body:        validBody,
+			serviceErr: fmt.Errorf("validate registration: %w", apperr.Invalid(
+				auth.ErrInvalidInput, "password", "password must contain at least 12 characters",
+			)),
+			wantStatus: http.StatusBadRequest,
+			wantError:  "password must contain at least 12 characters",
+			wantCode:   "validation_error",
+			wantField:  "password",
+			wantCalls:  1,
 		},
 		{
 			name:        "email taken",
@@ -215,6 +240,7 @@ func TestRegisterHTTPFailures(t *testing.T) {
 			serviceErr:  fmt.Errorf("create user: %w", auth.ErrEmailTaken),
 			wantStatus:  http.StatusConflict,
 			wantError:   "email already taken",
+			wantCode:    "email_taken",
 			wantCalls:   1,
 		},
 		{
@@ -223,7 +249,8 @@ func TestRegisterHTTPFailures(t *testing.T) {
 			body:        validBody,
 			serviceErr:  fmt.Errorf("create user: %w", context.DeadlineExceeded),
 			wantStatus:  http.StatusServiceUnavailable,
-			wantError:   "registration temporarily unavailable",
+			wantError:   "service temporarily unavailable",
+			wantCode:    "temporarily_unavailable",
 			wantCalls:   1,
 		},
 		{
@@ -233,6 +260,7 @@ func TestRegisterHTTPFailures(t *testing.T) {
 			serviceErr:  errors.New("private database diagnostic"),
 			wantStatus:  http.StatusInternalServerError,
 			wantError:   "internal server error",
+			wantCode:    "internal_error",
 			wantCalls:   1,
 		},
 	}
@@ -290,9 +318,35 @@ func TestRegisterHTTPFailures(t *testing.T) {
 				t.Fatalf("decode error response: %v", err)
 			}
 
-			if len(body) != 1 || body["error"] != tt.wantError {
+			wantFields := 2
+			if tt.wantField != "" {
+				wantFields++
+			}
+			if len(body) != wantFields || body["error"] != tt.wantError ||
+				body["code"] != tt.wantCode || body["field"] != tt.wantField {
 				t.Fatalf("unexpected error response: %s", response.Body.String())
 			}
 		})
+	}
+}
+
+func TestRegisterHTTPShortPassword(t *testing.T) {
+	// This input must fail before either password hashing or storage is called.
+	service := auth.NewService(nil, nil)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	router := newTestRouter(t, httpapi.Dependencies{Logger: logger, Registrar: service})
+	r := httptest.NewRequest(http.MethodPost, "/auth/register", strings.NewReader(
+		`{"email":"ivan2@example.com","password":"test2","display_name":"Test2"}`,
+	))
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, r)
+	var body httpx.ErrorResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if w.Code != http.StatusBadRequest || body.Code != "validation_error" || body.Field != "password" ||
+		body.Error != "password must contain at least 12 characters" {
+		t.Fatalf("response = %d %#v", w.Code, body)
 	}
 }

@@ -2,14 +2,15 @@ package wshttp
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/AhEhIOhYou/go-message/internal/apperr"
 	"github.com/AhEhIOhYou/go-message/internal/auth"
+	"github.com/AhEhIOhYou/go-message/internal/httpapi/httpx"
 	"github.com/AhEhIOhYou/go-message/internal/messages"
 	"github.com/AhEhIOhYou/go-message/internal/realtime"
 	"github.com/coder/websocket"
@@ -17,11 +18,18 @@ import (
 )
 
 type Handler struct {
-	appCtx   context.Context
+	appCtx context.Context
+	stop   context.CancelFunc
+
 	logger   *slog.Logger
 	tokens   *auth.JWT
 	messages *messages.Service
 	hub      *realtime.Hub
+
+	mu       sync.Mutex
+	stopping bool
+	active   sync.WaitGroup
+	done     chan struct{}
 }
 
 func NewHandler(
@@ -31,16 +39,35 @@ func NewHandler(
 	messageService *messages.Service,
 	hub *realtime.Hub,
 ) *Handler {
+	ctx, stop := context.WithCancel(appCtx)
 	return &Handler{
-		appCtx:   appCtx,
+		appCtx:   ctx,
+		stop:     stop,
 		logger:   logger,
 		tokens:   tokens,
 		messages: messageService,
 		hub:      hub,
+		done:     make(chan struct{}),
 	}
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !h.begin() {
+		httpx.RespondError(
+			h.logger,
+			w,
+			r,
+			"ws.connect",
+			&apperr.Error{
+				Kind:    apperr.Unavailable,
+				Code:    "server_stopping",
+				Message: "server is stopping",
+			},
+		)
+		return
+	}
+	defer h.active.Done()
+
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 
@@ -72,35 +99,48 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	chatID := strings.ToLower(r.PathValue("chatID"))
 
+	events, unsubscribe := h.hub.Subscribe(
+		chatID,
+		userID,
+		cancel,
+	)
+	defer unsubscribe()
+
 	_, err = h.messages.History(authCtx, userID, messages.HistoryQuery{
 		ChatID: chatID,
 		Limit:  1,
 	})
 	if err != nil {
 		code := websocket.StatusInternalError
-
-		if errors.Is(err, messages.ErrChatUnavailable) ||
-			errors.Is(err, messages.ErrInvalidHistoryQuery) {
+		description := apperr.Describe(err)
+		if description.Kind == apperr.NotFound || description.Kind == apperr.Validation {
 			code = websocket.StatusPolicyViolation
 		}
-
+		requestID, _ := httpx.RequestID(r.Context())
+		apperr.Log(h.logger, "ws.connect", err, "request_id", requestID, "chat_id", chatID)
 		_ = conn.Close(code, "chat unavailable")
 		return
 	}
 
 	cancelAuth()
 
-	events, unsubscribe := h.hub.Subscribe(chatID)
-	defer unsubscribe()
-
 	if err := writeFrame(ctx, conn, serverFrame{Type: "ready"}); err != nil {
 		return
 	}
 
 	replies := make(chan serverFrame, 16)
+	readerDone := make(chan struct{})
 	go func() {
+		defer close(readerDone)
 		defer cancel()
+
 		h.readCommands(ctx, conn, userID, chatID, hello.Token, replies)
+	}()
+
+	defer func() {
+		cancel()
+		_ = conn.CloseNow()
+		<-readerDone
 	}()
 
 	heartbeat := time.NewTicker(30 * time.Second)
@@ -172,11 +212,18 @@ func (h *Handler) readCommands(
 			return
 		}
 
-		reply := serverFrame{
-			Type:      "error",
-			RequestID: command.RequestID,
-			Code:      "invalid_command",
+		commandErr := &apperr.Error{
+			Kind: apperr.Validation, Code: "invalid_command", Field: "type", Message: "unknown command type",
 		}
+		if command.Type == "message.send" {
+			commandErr.Field = "request_id"
+			commandErr.Message = "request_id must contain 1-100 bytes"
+		}
+		requestID := command.RequestID
+		if len(requestID) > 100 {
+			requestID = ""
+		}
+		reply := errorFrame(requestID, commandErr)
 
 		if command.Type == "message.send" &&
 			len(command.RequestID) > 0 &&
@@ -204,27 +251,11 @@ func (h *Handler) readCommands(
 					result.Message,
 				)
 			} else {
-				switch {
-				case errors.Is(err, messages.ErrInvalidMessage):
-					reply.Code = "invalid_message"
-
-				case errors.Is(err, messages.ErrChatUnavailable):
-					reply.Code = "chat_not_found"
-
-				case errors.Is(err, context.DeadlineExceeded):
-					reply.Code = "temporarily_unavailable"
-				case errors.Is(err, messages.ErrIdempotencyConflict):
-					reply.Code = "idempotency_conflict"
-
-				default:
-					reply.Code = "internal_error"
-					h.logger.Error("websocket send failed",
-						"chat_id", chatID,
-						"command_id", command.RequestID,
-						"error_type", fmt.Sprintf("%T", err),
-					)
-				}
+				reply = errorFrame(command.RequestID, err)
+				apperr.Log(h.logger, "ws.message.send", err, "chat_id", chatID, "command_id", command.RequestID)
 			}
+		} else {
+			apperr.Log(h.logger, "ws.command", commandErr, "chat_id", chatID, "command_id", requestID)
 		}
 
 		select {

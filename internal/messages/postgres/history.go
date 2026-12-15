@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/AhEhIOhYou/go-message/internal/apperr"
 	"github.com/AhEhIOhYou/go-message/internal/messages"
 	"github.com/jackc/pgx/v5"
 )
@@ -53,7 +54,7 @@ func (r *Repository) History(
 				`, query.ChatID, query.Before).Scan(&beforeTime)
 
 				if errors.Is(err, pgx.ErrNoRows) {
-					return messages.ErrInvalidHistoryQuery
+					return apperr.Invalid(messages.ErrInvalidHistoryQuery, "before", "before must reference a message in this chat")
 				}
 				if err != nil {
 					return err

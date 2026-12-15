@@ -70,7 +70,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	)
 
 	groupRepository := chatspostgres.NewRepository(pool)
-	chatService := chats.NewService(groupRepository)
+	chatService := chats.NewService(groupRepository, hub)
 
 	handler, err := httpapi.NewRouter(httpapi.Dependencies{
 		Logger:        logger,
@@ -91,5 +91,5 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		Handler: handler,
 	}
 
-	return serve(ctx, logger, server)
+	return serve(ctx, logger, server, socketHandler.Shutdown)
 }

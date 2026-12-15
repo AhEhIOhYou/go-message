@@ -4,9 +4,13 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/AhEhIOhYou/go-message/internal/apperr"
 )
 
-var ErrEmailTaken = errors.New("email already taken")
+var ErrEmailTaken = &apperr.Error{
+	Kind: apperr.Conflict, Code: "email_taken", Message: "email already taken",
+}
 var ErrUserNotFound = errors.New("user not found")
 
 type User struct {

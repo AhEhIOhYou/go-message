@@ -2,8 +2,6 @@ package messageshttp
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -52,15 +50,7 @@ func SendMessage(
 		}
 
 		if err := httpx.DecodeJSON(w, r, &request); err != nil {
-			status := http.StatusBadRequest
-
-			var sizeErr *http.MaxBytesError
-			if errors.As(err, &sizeErr) {
-				status = http.StatusRequestEntityTooLarge
-			}
-
-			httpx.RespondJSON(logger, w, r, status,
-				httpx.ErrorResponse{Error: "invalid request body"})
+			httpx.RespondDecodeError(logger, w, r, err)
 			return
 		}
 
@@ -78,36 +68,7 @@ func SendMessage(
 		)
 
 		if err != nil {
-			switch {
-			case errors.Is(err, messages.ErrInvalidMessage):
-				httpx.RespondJSON(logger, w, r, http.StatusBadRequest,
-					httpx.ErrorResponse{Error: "invalid chat ID, client_message_id or message body"})
-
-			case errors.Is(err, messages.ErrChatUnavailable):
-				httpx.RespondJSON(logger, w, r, http.StatusNotFound,
-					httpx.ErrorResponse{Error: "chat not found"})
-
-			case errors.Is(err, context.Canceled):
-				return
-
-			case errors.Is(err, context.DeadlineExceeded):
-				httpx.RespondJSON(logger, w, r, http.StatusServiceUnavailable,
-					httpx.ErrorResponse{Error: "message sending temporarily unavailable"})
-			case errors.Is(err, messages.ErrIdempotencyConflict):
-				httpx.RespondJSON(logger, w, r, http.StatusConflict,
-					httpx.ErrorResponse{Error: "client_message_id already used with another body"})
-
-			default:
-				requestID, _ := httpx.RequestID(r.Context())
-				logger.Error("send message failed",
-					"request_id", requestID,
-					"error_type", fmt.Sprintf("%T", err),
-				)
-
-				httpx.RespondJSON(logger, w, r, http.StatusInternalServerError,
-					httpx.ErrorResponse{Error: "internal server error"})
-			}
-
+			httpx.RespondError(logger, w, r, "messages.send", err)
 			return
 		}
 

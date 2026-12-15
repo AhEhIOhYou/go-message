@@ -4,6 +4,8 @@ import (
 	"context"
 	"regexp"
 	"strings"
+
+	"github.com/AhEhIOhYou/go-message/internal/apperr"
 )
 
 var userIDPattern = regexp.MustCompile(
@@ -26,8 +28,11 @@ func (s *Service) OpenDirect(
 		return Chat{}, ErrCreatorNotFound
 	}
 
-	if !userIDPattern.MatchString(peerID) || creatorID == peerID {
-		return Chat{}, ErrInvalidPeer
+	if !userIDPattern.MatchString(peerID) {
+		return Chat{}, apperr.Invalid(ErrInvalidPeer, "user_id", "user_id must be a UUID")
+	}
+	if creatorID == peerID {
+		return Chat{}, apperr.Invalid(ErrInvalidPeer, "user_id", "cannot open a direct chat with yourself")
 	}
 
 	return s.repository.GetOrCreateDirect(ctx, creatorID, peerID)

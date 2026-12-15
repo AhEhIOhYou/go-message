@@ -2,11 +2,14 @@ package messages
 
 import (
 	"context"
-	"errors"
 	"strings"
+
+	"github.com/AhEhIOhYou/go-message/internal/apperr"
 )
 
-var ErrInvalidHistoryQuery = errors.New("invalid history query")
+var ErrInvalidHistoryQuery = &apperr.Error{
+	Kind: apperr.Validation, Code: "validation_error", Message: "invalid history query",
+}
 
 type HistoryQuery struct {
 	ChatID string
@@ -35,11 +38,14 @@ func (s *Service) History(
 	query.ChatID = strings.ToLower(query.ChatID)
 	query.Before = strings.ToLower(query.Before)
 
-	if !uuidPattern.MatchString(query.ChatID) ||
-		(query.Before != "" && !uuidPattern.MatchString(query.Before)) ||
-		query.Limit < 1 ||
-		query.Limit > 100 {
-		return HistoryPage{}, ErrInvalidHistoryQuery
+	if !uuidPattern.MatchString(query.ChatID) {
+		return HistoryPage{}, apperr.Invalid(ErrInvalidHistoryQuery, "chat_id", "chat_id must be a UUID")
+	}
+	if query.Before != "" && !uuidPattern.MatchString(query.Before) {
+		return HistoryPage{}, apperr.Invalid(ErrInvalidHistoryQuery, "before", "before must be a UUID")
+	}
+	if query.Limit < 1 || query.Limit > 100 {
+		return HistoryPage{}, apperr.Invalid(ErrInvalidHistoryQuery, "limit", "limit must be between 1 and 100")
 	}
 
 	readQuery := query

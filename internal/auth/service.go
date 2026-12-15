@@ -41,9 +41,9 @@ func (s *Service) Register(ctx context.Context, input RegisterInput) (User, erro
 	}
 
 	user, err := s.users.Create(ctx, CreateUserParams{
-		Email: normalized.Email,
+		Email:        normalized.Email,
 		PasswordHash: passwordHash,
-		DisplayName: normalized.DisplayName,
+		DisplayName:  normalized.DisplayName,
 	})
 	if err != nil {
 		return User{}, fmt.Errorf("create user: %w", err)

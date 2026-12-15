@@ -1,6 +1,7 @@
 package realtime
 
 import (
+	"context"
 	"sync"
 
 	"github.com/AhEhIOhYou/go-message/internal/messages"
@@ -15,17 +16,25 @@ type Event struct {
 
 type Hub struct {
 	mu     sync.Mutex
-	rooms  map[string]map[chan Event]struct{}
+	rooms  map[string]map[chan Event]subscriber
 	closed bool
+}
+
+type subscriber struct {
+	userID string
+	cancel context.CancelFunc
 }
 
 func NewHub() *Hub {
 	return &Hub{
-		rooms: make(map[string]map[chan Event]struct{}),
+		rooms: make(map[string]map[chan Event]subscriber),
 	}
 }
 
-func (h *Hub) Subscribe(chatID string) (<-chan Event, func()) {
+func (h *Hub) Subscribe(
+	chatID, userID string,
+	cancel context.CancelFunc,
+) (<-chan Event, func()) {
 	queue := make(chan Event, subscriberBuffer)
 
 	h.mu.Lock()
@@ -34,14 +43,19 @@ func (h *Hub) Subscribe(chatID string) (<-chan Event, func()) {
 		close(queue)
 		h.mu.Unlock()
 
+		cancel()
+
 		return queue, func() {}
 	}
 
 	if h.rooms[chatID] == nil {
-		h.rooms[chatID] = make(map[chan Event]struct{})
+		h.rooms[chatID] = make(map[chan Event]subscriber)
 	}
 
-	h.rooms[chatID][queue] = struct{}{}
+	h.rooms[chatID][queue] = subscriber{
+		userID: userID,
+		cancel: cancel,
+	}
 	h.mu.Unlock()
 
 	unsubscribe := func() {
@@ -63,6 +77,38 @@ func (h *Hub) Subscribe(chatID string) (<-chan Event, func()) {
 	}
 
 	return queue, unsubscribe
+}
+
+func (h *Hub) MemberRemoved(chatID, userID string) {
+	var cancellations []context.CancelFunc
+
+	h.mu.Lock()
+
+	subscribers := h.rooms[chatID]
+
+	for queue, subscription := range subscribers {
+		if subscription.userID != userID {
+			continue
+		}
+
+		delete(subscribers, queue)
+		close(queue)
+
+		cancellations = append(
+			cancellations,
+			subscription.cancel,
+		)
+	}
+
+	if len(subscribers) == 0 {
+		delete(h.rooms, chatID)
+	}
+
+	h.mu.Unlock()
+
+	for _, cancel := range cancellations {
+		cancel()
+	}
 }
 
 func (h *Hub) MessageCreated(message messages.Message) {

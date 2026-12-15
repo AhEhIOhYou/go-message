@@ -3,6 +3,7 @@ package wshttp
 import (
 	"time"
 
+	"github.com/AhEhIOhYou/go-message/internal/apperr"
 	"github.com/AhEhIOhYou/go-message/internal/messages"
 )
 
@@ -18,7 +19,17 @@ type serverFrame struct {
 	Type      string      `json:"type"`
 	RequestID string      `json:"request_id,omitempty"`
 	Code      string      `json:"code,omitempty"`
+	Error     string      `json:"error,omitempty"`
+	Field     string      `json:"field,omitempty"`
 	Message   *messageDTO `json:"message,omitempty"`
+}
+
+func errorFrame(requestID string, err error) serverFrame {
+	description := apperr.Describe(err)
+	return serverFrame{
+		Type: "error", RequestID: requestID,
+		Code: description.Code, Error: description.Message, Field: description.Field,
+	}
 }
 
 type messageDTO struct {

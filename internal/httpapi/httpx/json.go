@@ -45,7 +45,7 @@ func RespondJSON(
 		logger.Error("encode response failed", "request_id", requestID, "error", err)
 
 		status = http.StatusInternalServerError
-		data = []byte(`{"error":"internal server error"}`)
+		data = []byte(`{"error":"internal server error","code":"internal_error"}`)
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -55,14 +55,4 @@ func RespondJSON(
 		requestID, _ := RequestID(r.Context())
 		logger.Warn("write response failed", "request_id", requestID, "error", err)
 	}
-}
-
-type ErrorResponse struct {
-	Error string `json:"error"`
-}
-
-func Unauthorized(logger *slog.Logger, w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("WWW-Authenticate", "Bearer")
-	RespondJSON(logger, w, r, http.StatusUnauthorized,
-		ErrorResponse{Error: "authentication required"})
 }

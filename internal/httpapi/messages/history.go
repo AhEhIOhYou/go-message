@@ -2,13 +2,12 @@ package messageshttp
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
 
+	"github.com/AhEhIOhYou/go-message/internal/apperr"
 	"github.com/AhEhIOhYou/go-message/internal/httpapi/httpx"
 	"github.com/AhEhIOhYou/go-message/internal/messages"
 )
@@ -30,8 +29,8 @@ func History(
 		if raw := r.URL.Query().Get("limit"); raw != "" {
 			parsed, err := strconv.Atoi(raw)
 			if err != nil {
-				httpx.RespondJSON(logger, w, r, http.StatusBadRequest,
-					httpx.ErrorResponse{Error: "invalid history query"})
+				httpx.RespondError(logger, w, r, "messages.history",
+					apperr.Invalid(messages.ErrInvalidHistoryQuery, "limit", "limit must be an integer"))
 				return
 			}
 			limit = parsed
@@ -47,32 +46,7 @@ func History(
 		})
 
 		if err != nil {
-			switch {
-			case errors.Is(err, messages.ErrInvalidHistoryQuery):
-				httpx.RespondJSON(logger, w, r, http.StatusBadRequest,
-					httpx.ErrorResponse{Error: "invalid history query"})
-
-			case errors.Is(err, messages.ErrChatUnavailable):
-				httpx.RespondJSON(logger, w, r, http.StatusNotFound,
-					httpx.ErrorResponse{Error: "chat not found"})
-
-			case errors.Is(err, context.Canceled):
-				return
-
-			case errors.Is(err, context.DeadlineExceeded):
-				httpx.RespondJSON(logger, w, r, http.StatusServiceUnavailable,
-					httpx.ErrorResponse{Error: "history temporarily unavailable"})
-
-			default:
-				requestID, _ := httpx.RequestID(r.Context())
-				logger.Error("read history failed",
-					"request_id", requestID,
-					"error_type", fmt.Sprintf("%T", err),
-				)
-
-				httpx.RespondJSON(logger, w, r, http.StatusInternalServerError,
-					httpx.ErrorResponse{Error: "internal server error"})
-			}
+			httpx.RespondError(logger, w, r, "messages.history", err)
 			return
 		}
 

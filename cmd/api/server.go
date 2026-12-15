@@ -13,6 +13,7 @@ func serve(
 	ctx context.Context,
 	logger *slog.Logger,
 	server *http.Server,
+	shutdownWS func(context.Context) error,
 ) error {
 	serverErr := make(chan error, 1)
 
@@ -21,13 +22,12 @@ func serve(
 		serverErr <- server.ListenAndServe()
 	}()
 
-	select {
-	case err := <-serverErr:
-		if errors.Is(err, http.ErrServerClosed) {
-			return nil
-		}
+	var listenErr error
+	serverExited := false
 
-		return fmt.Errorf("listen and serve: %w", err)
+	select {
+	case listenErr = <-serverErr:
+		serverExited = true
 
 	case <-ctx.Done():
 		logger.Info("shutdown requested")
@@ -39,17 +39,50 @@ func serve(
 	)
 	defer cancel()
 
-	if err := server.Shutdown(shutdownCtx); err != nil {
-		_ = server.Close()
+	wsErr := make(chan error, 1)
 
-		return fmt.Errorf("graceful shutdown: %w", err)
+	go func() {
+		wsErr <- shutdownWS(shutdownCtx)
+	}()
+
+	httpErr := server.Shutdown(shutdownCtx)
+	if httpErr != nil {
+		_ = server.Close()
 	}
 
-	if err := <-serverErr; !errors.Is(err, http.ErrServerClosed) {
-		return fmt.Errorf("HTTP server stopped: %w", err)
+	socketErr := <-wsErr
+
+	if !serverExited {
+		listenErr = <-serverErr
+	}
+
+	var result error
+
+	if listenErr != nil && !errors.Is(listenErr, http.ErrServerClosed) {
+		result = errors.Join(
+			result,
+			fmt.Errorf("listen and serve: %w", listenErr),
+		)
+	}
+
+	if httpErr != nil {
+		result = errors.Join(
+			result,
+			fmt.Errorf("shutdown HTTP: %w", httpErr),
+		)
+	}
+
+	if socketErr != nil {
+		result = errors.Join(
+			result,
+			fmt.Errorf("shutdown WebSocket: %w", socketErr),
+		)
+	}
+
+	if result != nil {
+		return result
 	}
 
 	logger.Info("api stopped gracefully")
-
 	return nil
 }

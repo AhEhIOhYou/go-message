@@ -2,8 +2,6 @@ package authhttp
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -34,19 +32,7 @@ func Register(logger *slog.Logger, service Registrar) http.HandlerFunc {
 		var request registerRequest
 
 		if err := httpx.DecodeJSON(w, r, &request); err != nil {
-			status := http.StatusBadRequest
-			message := "invalid JSON body"
-
-			var sizeErr *http.MaxBytesError
-			if errors.As(err, &sizeErr) {
-				status = http.StatusRequestEntityTooLarge
-				message = "request body is too large"
-			}
-
-			httpx.RespondJSON(logger, w, r, status, httpx.ErrorResponse{
-				Error: message,
-			})
-
+			httpx.RespondDecodeError(logger, w, r, err)
 			return
 		}
 
@@ -60,33 +46,7 @@ func Register(logger *slog.Logger, service Registrar) http.HandlerFunc {
 		})
 
 		if err != nil {
-			switch {
-			case errors.Is(err, auth.ErrInvalidInput):
-				httpx.RespondJSON(logger, w, r, http.StatusBadRequest,
-					httpx.ErrorResponse{Error: "invalid registration data"})
-
-			case errors.Is(err, auth.ErrEmailTaken):
-				httpx.RespondJSON(logger, w, r, http.StatusConflict,
-					httpx.ErrorResponse{Error: "email already taken"})
-
-			case errors.Is(err, context.Canceled):
-				return
-
-			case errors.Is(err, context.DeadlineExceeded):
-				httpx.RespondJSON(logger, w, r, http.StatusServiceUnavailable,
-					httpx.ErrorResponse{Error: "registration temporarily unavailable"})
-
-			default:
-				requestID, _ := httpx.RequestID(r.Context())
-				logger.Error("registration failed",
-					"request_id", requestID,
-					"error_type", fmt.Sprintf("%T", err),
-				)
-
-				httpx.RespondJSON(logger, w, r, http.StatusInternalServerError,
-					httpx.ErrorResponse{Error: "internal server error"})
-			}
-
+			httpx.RespondError(logger, w, r, "auth.register", err)
 			return
 		}
 

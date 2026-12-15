@@ -273,6 +273,24 @@ func (unusedMessageService) History(
 	panic("unexpected message history")
 }
 
+func (unusedChatService) AddMember(
+	context.Context,
+	string,
+	string,
+	string,
+) error {
+	panic("unexpected member addition")
+}
+
+func (unusedChatService) RemoveMember(
+	context.Context,
+	string,
+	string,
+	string,
+) error {
+	panic("unexpected member removal")
+}
+
 func newTestRouter(t *testing.T, deps httpapi.Dependencies) http.Handler {
 	t.Helper()
 

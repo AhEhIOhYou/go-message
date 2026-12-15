@@ -14,11 +14,11 @@ import (
 
 const requestIDHEader = "X-Request-ID"
 
-func withRequestID(next http.Handler) http.Handler {
+func withRequestID(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requestID, err := newRequestID()
 		if err != nil {
-			http.Error(w, "internal server error", http.StatusInternalServerError)
+			httpx.RespondError(logger, w, r, "http.request_id", err)
 			return
 		}
 
