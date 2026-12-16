@@ -1,13 +1,16 @@
-export async function request(path, { method = "GET", token, body, signal } = {}) {
+export async function request(path, {
+  method = "GET", token, body, form, signal, timeoutMs = 10000, responseType = "json"
+} = {}) {
   const headers = {};
   if (token) headers.Authorization = "Bearer " + token;
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  const timeout = AbortSignal.timeout(10000);
+  const timeout = AbortSignal.timeout(timeoutMs);
   const response = await fetch(path, {
     method, headers, cache: "no-store",
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: form ?? (body === undefined ? undefined : JSON.stringify(body)),
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout
   });
+  if (response.ok && responseType === "blob") return response.blob();
   const data = (response.headers.get("content-type") || "").includes("application/json")
     ? await response.json() : null;
   if (!response.ok) {

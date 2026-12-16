@@ -1,4 +1,5 @@
 import { messagePage, request } from "./api.js";
+import { setupAttachments } from "./chat-attachments.js";
 import { createChatClient } from "./chat-client.js";
 import { setupChatDialogs } from "./chat-dialogs.js";
 import { attempt, button, element, showError } from "./dom.js";
@@ -8,6 +9,10 @@ const timeline = $("#timeline");
 const workspace = $("#workspace");
 const time = new Intl.DateTimeFormat("ru", { hour: "2-digit", minute: "2-digit" });
 const day = new Intl.DateTimeFormat("ru", { day: "numeric", month: "short" });
+const reactions = {
+  like: ["👍", "Нравится"], laugh: ["😂", "Смешно"], heart: ["❤️", "Любовь"],
+  wow: ["😮", "Удивление"], sad: ["😢", "Грусть"], angry: ["😠", "Злость"]
+};
 let session = null;
 let authMode = "login";
 let chats = [];
@@ -29,6 +34,8 @@ async function api(path, options = {}) {
     throw error;
   }
 }
+
+const attachments = setupAttachments({ api, getCurrent: () => selection });
 
 const dialogs = setupChatDialogs({
   api, getProfile: () => session.profile,
@@ -63,12 +70,68 @@ function renderChats() {
     if (selection?.chat.id === chat.id) row.setAttribute("aria-current", "true");
     const when = chat.last_message && new Date(chat.last_message.created_at);
     const timestamp = when && (when.toDateString() === new Date().toDateString() ? time : day).format(when);
-    row.append(element("strong", "", chatName(chat)), element("time", "", timestamp || ""),
-      element("span", "preview", chat.last_message?.body || ""),
-      element("span", "unread", chat.unread_count ? String(chat.unread_count) : ""));
+    const indicators = element("span", "chat-indicators");
+
+    if (chat.muted) {
+      const mute = element("span", "mute-indicator", "🔕");
+      mute.title = "Без уведомлений";
+      mute.setAttribute("role", "img");
+      mute.setAttribute("aria-label", mute.title);
+      indicators.append(mute);
+    }
+    if (chat.has_unread_mention) {
+      const mention = element("span", "mention-mark", "@");
+      mention.setAttribute("aria-label", "Непрочитанное упоминание");
+      indicators.append(mention);
+    }
+    if (chat.unread_count) {
+      indicators.append(element("span", chat.muted ? "unread muted" : "unread", String(chat.unread_count)));
+    }
+
+    const title = element("strong", "", chatName(chat));
+    title.title = title.textContent;
+    row.append(
+      title,
+      element("time", "", timestamp || ""),
+      element("span", "preview", chat.last_message ? chat.last_message.body || "Вложение" : ""),
+      indicators
+    );
+
     list.append(row);
   }
 }
+
+function renderMute(chat) {
+  $("#mute").setAttribute("aria-pressed", String(Boolean(chat.muted)));
+}
+
+function renderChatHeader(chat) {
+  const title = $("#chat-title");
+  title.textContent = chatName(chat);
+  title.title = title.textContent;
+  renderMute(chat);
+}
+
+$("#mute").onclick = event => {
+  const current = selection;
+  if (!current) return;
+
+  const muted = !current.chat.muted;
+  attempt(event.currentTarget, "#chat-error", async () => {
+    await api("/chats/" + current.chat.id + "/mute", {
+      method: "PUT",
+      body: { muted }
+    });
+
+    if (selection === current) {
+      current.chat = { ...current.chat, muted };
+      renderMute(current.chat);
+    }
+    chats = chats.map(chat => chat.id === current.chat.id ? { ...chat, muted } : chat);
+    renderChats();
+    queueRefresh();
+  });
+};
 
 async function refreshChats() {
   if (!session) return;
@@ -87,7 +150,7 @@ async function refreshChats() {
         return;
       }
       selection.chat = current;
-      $("#chat-title").textContent = chatName(current);
+      renderChatHeader(current);
       const positions = [{ id: session.profile.id, last_read_seq: current.last_read_seq }];
       if (current.peer) positions.push({ id: current.peer.id, last_read_seq: current.peer_last_read_seq ?? 0 });
       selection.client.updateReads(positions);
@@ -190,7 +253,10 @@ function closeConversation() {
   clearTimeout(readTimer);
   const old = selection;
   selection = null;
+  old?.filesController.abort();
   old?.client.stop();
+  attachments.closePreview();
+  if ($("#reaction-dialog").open) $("#reaction-dialog").close();
   if ($("#members-dialog").open) $("#members-dialog").close();
   if ($("#edit-dialog").open) $("#edit-dialog").close();
   closeSearch(false);
@@ -198,6 +264,8 @@ function closeConversation() {
   $("#conversation").hidden = true;
   $("#chat-empty").hidden = false;
   $("#send-form").reset();
+  attachments.renderDraft();
+  renderReplyDraft();
   renderChats();
 }
 
@@ -205,14 +273,22 @@ function selectChat(chat) {
   chat = chats.find(item => item.id === chat.id) || chat;
   if (!session || selection?.chat.id === chat.id) return;
   closeConversation();
-  const current = { chat, members: new Map(), reading: false, follow: true };
+  const current = {
+    chat, members: new Map(), reading: false, follow: true,
+    files: [], filesController: new AbortController(), uploading: false, reacting: new Set()
+  };
   current.client = createChatClient({
     chatID: chat.id,
     getToken: () => session.token,
     onChange(state) {
       if (selection !== current) return;
       renderConversation(state);
-      if (state.state === "blocked") queueRefresh();
+      if (state.state === "blocked") {
+        current.filesController.abort();
+        attachments.closePreview();
+        attachments.renderDraft();
+        queueRefresh();
+      }
     },
     onActivity(frame) {
       queueRefresh();
@@ -227,27 +303,172 @@ function selectChat(chat) {
   $("#chat-empty").hidden = true;
   $("#conversation").hidden = false;
   $("#members").hidden = chat.kind !== "group";
-  $("#chat-title").textContent = chatName(chat);
+  renderChatHeader(chat);
   showError("#chat-error");
   showError("#list-error");
   current.client.start();
+  attachments.renderDraft();
   renderChats();
 }
 
-function renderMessage(message, state) {
+function renderReplyDraft() {
+  const reply = selection?.replyDraft;
+  $("#reply-draft").hidden = !reply;
+  $("#reply-draft-text").textContent = reply ? reply.body || "Вложение" : "";
+}
+
+$("#reply-cancel").onclick = () => {
+  if (selection) selection.replyDraft = null;
+  renderReplyDraft();
+};
+
+async function jumpToReply(id) {
+  const current = selection;
+  if (!current || current.jumping) return;
+
+  current.jumping = true;
+  current.follow = false;
+  closeSearch(false);
+
+  try {
+    while (selection === current) {
+      const state = current.client.getState();
+
+      if (state.messages.some(message => message.id === id)) {
+        renderConversation(state);
+        const selector = '[data-message-id="' + CSS.escape(id) + '"]';
+        const node = timeline.querySelector(selector);
+        node?.scrollIntoView({ block: "center" });
+        node?.focus({ preventScroll: true });
+        return;
+      }
+
+      if (!state.hasOlder || state.loading || state.state !== "ready") break;
+      await current.client.loadOlder();
+    }
+
+    if (selection === current) {
+      showError("#chat-error", "Не удалось открыть оригинал сообщения");
+    }
+  } catch (error) {
+    if (selection === current && error.name !== "AbortError") {
+      showError("#chat-error", error);
+    }
+  } finally {
+    current.jumping = false;
+  }
+}
+
+function messageBody(body) {
+  const node = element("p", "message-body");
+  const mentions = /(?<![@_\p{L}\p{N}])@[A-Za-z0-9_]{3,32}(?![_\p{L}\p{N}])/gu;
+  let end = 0;
+  for (const match of body.matchAll(mentions)) {
+    node.append(body.slice(end, match.index), element("span", "mention-mark", match[0]));
+    end = match.index + match[0].length;
+  }
+  node.append(body.slice(end));
+  return node;
+}
+
+async function setReaction(current, message, kind) {
+  if (selection !== current || current.reacting.has(message.id)) return;
+  current.reacting.add(message.id);
+  showError("#chat-error");
+  renderConversation();
+  const mine = message.reactions?.some(item => item.kind === kind && item.mine);
+  try {
+    const updated = await api("/chats/" + current.chat.id + "/messages/" + message.id + "/reactions/" + kind, {
+      method: mine ? "DELETE" : "PUT"
+    });
+    if (selection === current) current.client.updateMessage(updated);
+  } catch (error) {
+    if (selection === current) showError("#chat-error", error);
+  } finally {
+    current.reacting.delete(message.id);
+    if (selection === current) renderConversation();
+  }
+}
+
+function reactionButton(current, message, kind, summary, action) {
+  const [emoji, label] = reactions[kind];
+  const control = button(emoji + (summary ? " " + summary.count : ""), action, "reaction");
+  control.dataset.reaction = kind;
+  control.title = label;
+  control.setAttribute("aria-label", summary ? label + ", " + summary.count : label);
+  control.setAttribute("aria-pressed", String(Boolean(summary?.mine)));
+  control.disabled = current.reacting.has(message.id);
+  return control;
+}
+
+function openReactions(current, message) {
+  const dialog = $("#reaction-dialog");
+  $("#reaction-options").replaceChildren(...Object.keys(reactions).map(kind =>
+    reactionButton(current, message, kind, message.reactions?.find(item => item.kind === kind), () => {
+      dialog.close();
+      const latest = current.client.getState().messages.find(item => item.id === message.id) || message;
+      if (!latest.deleted_at) setReaction(current, latest, kind);
+    })
+  ));
+  dialog.showModal();
+}
+
+function renderMessage(message, state, known) {
+  const current = selection;
   const chat = selection.chat;
   const own = message.author_id === session.profile.id;
   const entry = element("li", "message" + (own ? " own" : "") + (message.deleted_at ? " deleted" : ""));
+  entry.dataset.messageId = message.id;
+  entry.tabIndex = -1;
   if (!own && chat.kind === "group") {
     entry.append(element("p", "message-author", selection.members.get(message.author_id)?.display_name || "Участник"));
   }
-  entry.append(element("p", "message-body", message.deleted_at ? "Сообщение удалено" : message.body));
+
+  if (!message.deleted_at && message.reply) {
+    const original = known.get(message.reply.id);
+    const preview = original && original.version >= message.reply.version
+      ? { body: original.body.slice(0, 120), deleted: Boolean(original.deleted_at) }
+      : message.reply;
+
+    entry.append(button(
+      preview.deleted ? "Сообщение удалено" : preview.body || "Вложение",
+      () => jumpToReply(message.reply.id),
+      "quiet reply-preview"
+    ));
+  }
+
+  if (message.deleted_at) {
+    entry.append(element("p", "message-body", "Сообщение удалено"));
+  } else {
+    if (message.body) entry.append(messageBody(message.body));
+    if (message.attachments?.length) entry.append(attachments.renderList(current, message.attachments));
+    const summaries = (message.reactions || []).filter(item => Object.hasOwn(reactions, item.kind));
+    if (summaries.length) {
+      const row = element("div", "message-reactions");
+      row.append(...summaries.map(item =>
+        reactionButton(current, message, item.kind, item, () => setReaction(current, message, item.kind))
+      ));
+      entry.append(row);
+    }
+  }
   const meta = element("div", "message-meta");
   const stamp = element("time", "", time.format(new Date(message.created_at)));
   stamp.dateTime = message.created_at;
   stamp.title = new Date(message.created_at).toLocaleString("ru");
   meta.append(stamp);
   if (!message.deleted_at && message.edited_at) meta.append(element("span", "", "изменено"));
+
+  if (!message.deleted_at) {
+    const reply = button("Ответить", () => {
+      if (current.uploading) return;
+      selection.replyDraft = message;
+      renderReplyDraft();
+      $("#send-form textarea").focus();
+    });
+    const react = button("Реакция", () => openReactions(current, message));
+    react.disabled = current.reacting.has(message.id);
+    meta.append(reply, react);
+  }
 
   if (own && !message.deleted_at) {
     const readers = chat.kind === "direct" ? [chat.peer].filter(Boolean) : [...selection.members.values()];
@@ -264,7 +485,7 @@ function renderConversation(state = selection?.client.getState()) {
   if (!selection || !state) return;
   const statuses = { connecting: "Подключение", syncing: "Загрузка истории", offline: "Переподключение", blocked: "Доступ к чату закрыт" };
   $("#chat-status").textContent = statuses[state.state] || "";
-  $("#send-form button").disabled = state.state === "blocked";
+  renderComposer(state);
   const list = $("#message-list");
   const previousHeight = timeline.scrollHeight;
   const previousTop = timeline.scrollTop;
@@ -283,7 +504,7 @@ function renderConversation(state = selection?.client.getState()) {
   paging.disabled = search ? search.loading : state.loading || state.state !== "ready";
   $("#timeline-empty").textContent = messages.length || (!search && state.pending.length) ? "" :
     search ? (search.loading ? "Поиск…" : "Сообщения не найдены") : (state.state === "ready" ? "Сообщений пока нет" : "");
-  list.replaceChildren(...messages.map(message => renderMessage(message, state)));
+  list.replaceChildren(...messages.map(message => renderMessage(message, state, known)));
   if (!search) {
     const stored = new Set(state.messages.filter(message => message.author_id === session.profile.id).map(message => message.client_message_id));
     for (const item of state.pending) {
@@ -291,7 +512,9 @@ function renderConversation(state = selection?.client.getState()) {
       const bubble = element("li", "message own");
       const meta = element("div", "message-meta", item.error || (state.state === "ready" ? "Отправляется" : "Ожидает подключения"));
       if (item.error) meta.append(button("Повторить", () => selection.client.retry(item.clientMessageID)));
-      bubble.append(element("p", "message-body", item.body), meta);
+      if (item.body) bubble.append(messageBody(item.body));
+      if (item.attachments.length) bubble.append(attachments.renderList(selection, item.attachments, true));
+      bubble.append(meta);
       list.append(bubble);
     }
     if (selection.follow) timeline.scrollTop = timeline.scrollHeight;
@@ -340,15 +563,55 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
-$("#send-form").onsubmit = event => {
+function renderComposer(state = selection?.client.getState()) {
+  const uploading = Boolean(selection?.uploading);
+  const blocked = state?.state === "blocked";
+  $("#send-form").elements.body.readOnly = uploading || blocked;
+  $("#reply-cancel").disabled = uploading;
+  $("#send").disabled = uploading || blocked;
+  $("#send").textContent = uploading ? "Загрузка…" : "Отправить";
+}
+
+$("#send-form textarea").onkeydown = event => {
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
   event.preventDefault();
-  if (!selection) return;
+  if (!event.repeat && !$("#send").disabled) $("#send-form").requestSubmit($("#send"));
+};
+
+$("#send-form").onsubmit = async event => {
+  event.preventDefault();
+  const current = selection;
+  if (!current || current.uploading || current.client.getState().state === "blocked") return;
   const field = event.currentTarget.elements.body;
-  if (!field.value.trim()) return;
+  const body = field.value;
+  if (!body.trim() && !current.files.length) return;
   showError("#chat-error");
+  let files = [];
+  if (current.files.length) {
+    current.uploading = true;
+    renderComposer();
+    attachments.renderDraft();
+    try {
+      files = await attachments.upload(current);
+    } catch (error) {
+      if (selection === current && error.name !== "AbortError") showError("#chat-error", error);
+      return;
+    } finally {
+      current.uploading = false;
+      if (selection === current) {
+        renderComposer();
+        attachments.renderDraft();
+      }
+    }
+  }
+  if (selection !== current || current.filesController.signal.aborted) return;
   closeSearch(false);
-  selection.follow = true;
-  selection.client.send(field.value);
+  current.follow = true;
+  current.client.send(body, current.replyDraft?.id, files);
+  current.replyDraft = null;
+  current.files = [];
+  renderReplyDraft();
+  attachments.renderDraft();
   field.value = "";
   field.focus();
 };

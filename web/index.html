@@ -46,8 +46,11 @@
           <h2 id="chat-title"></h2>
           <p id="chat-status" aria-live="polite"></p>
         </div>
-        <button id="search-toggle" class="quiet" type="button" aria-expanded="false" aria-controls="search-form">Поиск</button>
-        <button id="members" class="quiet" type="button" hidden>Участники</button>
+        <div class="chat-tools">
+          <button id="search-toggle" class="quiet" type="button" aria-expanded="false" aria-controls="search-form">Поиск</button>
+          <button id="members" class="quiet" type="button" hidden>Участники</button>
+          <button id="mute" class="quiet" type="button" aria-pressed="false">Без уведомлений</button>
+        </div>
       </header>
       <form id="search-form" class="search-bar" hidden>
         <label><span class="sr-only">Поиск по сообщениям</span><input name="query" type="search" placeholder="Поиск по сообщениям" maxlength="200" required></label>
@@ -61,9 +64,18 @@
       </div>
       <footer class="composer">
         <p id="chat-error" class="error" role="alert"></p>
+        <div id="reply-draft" class="reply-draft" hidden>
+          <span id="reply-draft-text"></span>
+          <button id="reply-cancel" class="quiet" type="button">Отмена</button>
+        </div>
         <form id="send-form">
-          <label><span class="sr-only">Сообщение</span><textarea name="body" rows="2" placeholder="Сообщение" maxlength="4000" required></textarea></label>
-          <button class="primary" type="submit">Отправить</button>
+          <ul id="attachment-draft" class="attachment-list" hidden></ul>
+          <label><span class="sr-only">Сообщение</span><textarea name="body" rows="2" placeholder="Сообщение" maxlength="4000"></textarea></label>
+          <div class="composer-actions">
+            <input id="attachment-input" type="file" multiple hidden>
+            <button id="attach" class="quiet" type="button">Прикрепить</button>
+            <button id="send" class="primary" type="submit">Отправить</button>
+          </div>
         </form>
       </footer>
     </section>
@@ -121,6 +133,19 @@
       <p class="error" id="edit-error" role="alert"></p>
       <div class="dialog-actions"><button type="submit" class="primary">Сохранить</button><button type="submit" class="quiet" formmethod="dialog" formnovalidate>Отмена</button></div>
     </form>
+  </dialog>
+
+  <dialog id="reaction-dialog" aria-labelledby="reaction-title">
+    <h2 id="reaction-title">Реакция</h2>
+    <div id="reaction-options" class="reaction-options"></div>
+    <form method="dialog" class="dialog-close"><button type="submit" class="quiet">Закрыть</button></form>
+  </dialog>
+
+  <dialog id="attachment-dialog" aria-labelledby="attachment-title">
+    <h2 id="attachment-title"></h2>
+    <p id="attachment-status" role="status"></p>
+    <img id="attachment-image" alt="" hidden>
+    <form method="dialog" class="dialog-close"><button type="submit" class="quiet">Закрыть</button></form>
   </dialog>
 </body>
 </html>

@@ -46,8 +46,12 @@ export function createChatClient({
       item.requestID = newID();
       try {
         socket.send(JSON.stringify({
-          type: "message.send", request_id: item.requestID,
-          client_message_id: item.clientMessageID, body: item.body
+          type: "message.send",
+          request_id: item.requestID,
+          client_message_id: item.clientMessageID,
+          body: item.body,
+          reply_to: item.replyTo || undefined,
+          attachment_ids: item.attachments.length ? item.attachments.map(file => file.id) : undefined
         }));
       } catch {
         item.requestID = null;
@@ -218,9 +222,11 @@ export function createChatClient({
       }
       if (changed) notify();
     },
-    send(body) {
+    send(body, replyTo = "", attachments = []) {
       const clientMessageID = newID();
-      pending.set(clientMessageID, { clientMessageID, body, requestID: null, error: null });
+      pending.set(clientMessageID, {
+        clientMessageID, body, replyTo, attachments: [...attachments], requestID: null, error: null
+      });
       flush();
       notify();
     },

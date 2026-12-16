@@ -67,7 +67,9 @@ test("reconnect refetches the loaded window and retries with the original client
     return before ? page([message(2, 2)], "2") : page([message(3)], "3");
   });
   await sockets[0].receive("ready");
-  client.send("hello");
+  const attachments = [{ id: "image-file" }, { id: "text-file" }];
+  client.send("hello", "reply-target", attachments);
+  attachments.reverse();
   const original = sockets[0].sent.at(-1);
   sockets[0].close();
   connectedBefore = true;
@@ -77,6 +79,8 @@ test("reconnect refetches the loaded window and retries with the original client
   assert.equal(client.getState().messages[0].version, 2);
   assert.equal(sockets[1].sent.at(-1).client_message_id, original.client_message_id);
   assert.notEqual(sockets[1].sent.at(-1).request_id, original.request_id);
+  assert.equal(sockets[1].sent.at(-1).reply_to, "reply-target");
+  assert.deepEqual(sockets[1].sent.at(-1).attachment_ids, ["image-file", "text-file"]);
   await sockets[1].receive("message.accepted", { message: message(4, 1, { client_message_id: original.client_message_id }) });
   assert.equal(client.getState().pending.length, 0);
 });
