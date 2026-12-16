@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 
 	"github.com/AhEhIOhYou/go-message/internal/apperr"
 )
@@ -13,6 +14,7 @@ type ErrorResponse struct {
 	Error string `json:"error"`
 	Code  string `json:"code"`
 	Field string `json:"field,omitempty"`
+	RetryAfter int `json:"retry_after,omitempty"`
 }
 
 func RespondError(logger *slog.Logger, w http.ResponseWriter, r *http.Request, operation string, err error) {
@@ -27,10 +29,16 @@ func RespondError(logger *slog.Logger, w http.ResponseWriter, r *http.Request, o
 	}
 	requestID, _ := RequestID(r.Context())
 	apperr.Log(logger, operation, err, "request_id", requestID)
+
+	if status == http.StatusTooManyRequests && description.RetryAfterSeconds > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(description.RetryAfterSeconds))
+	}
+
 	RespondJSON(logger, w, r, status, ErrorResponse{
 		Error: description.Message,
 		Code:  description.Code,
 		Field: description.Field,
+		RetryAfter: description.RetryAfterSeconds,
 	})
 }
 
@@ -71,6 +79,8 @@ func statusFor(kind apperr.Kind) int {
 		return http.StatusRequestEntityTooLarge
 	case apperr.Unsupported:
 		return http.StatusUnsupportedMediaType
+	case apperr.RateLimited:
+		return http.StatusTooManyRequests
 	default:
 		return http.StatusInternalServerError
 	}

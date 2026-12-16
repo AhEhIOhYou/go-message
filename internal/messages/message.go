@@ -88,6 +88,7 @@ type Publisher interface {
 type Service struct {
 	repository Repository
 	publisher  Publisher
+	sendLimit *sendLimiter
 }
 
 func NewService(
@@ -97,6 +98,7 @@ func NewService(
 	return &Service{
 		repository: repository,
 		publisher:  publisher,
+		sendLimit: newSendLimiter(time.Now),
 	}
 }
 
@@ -125,6 +127,15 @@ func (s *Service) Send(
 	}
 	if err := validateBody(input.Body); err != nil {
 		 return SendResult{}, err 
+	}
+
+	if wait := s.sendLimit.take(strings.ToLower(authorID)); wait > 0 {
+		return SendResult{}, &apperr.Error{
+			Kind:              apperr.RateLimited,
+			Code:              "send_rate_limited",
+			Message:           "too many messages",
+			RetryAfterSeconds: int((wait + time.Second - 1) / time.Second),
+		}
 	}
 
 	result, err := s.repository.Create(

@@ -149,14 +149,16 @@ export function createChatClient({
           onActivity(frame);
           break;
         case "error": {
-          const item = [...pending.values()].find(entry => entry.requestID === frame.request_id);
-          if (item) {
-            item.requestID = null;
-            item.error = frame.error || frame.code;
-            notify();
-          }
-          break;
+        const item = [...pending.values()].find(entry => entry.requestID === frame.request_id);
+        if (item) {
+          item.requestID = null;
+          item.error = frame.retry_after > 0
+            ? "Слишком много сообщений. Повтори через " + frame.retry_after + " с."
+            : frame.error || frame.code;
+          notify();
         }
+        break;
+      }
       }
     };
 

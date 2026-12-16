@@ -23,6 +23,7 @@ type serverFrame struct {
 	Field     string      `json:"field,omitempty"`
 	Message   *messageDTO `json:"message,omitempty"`
 	Read *readStateDTO `json:"read,omitempty"`
+	RetryAfter int `json:"retry_after,omitempty"`
 }
 
 func errorFrame(requestID string, err error) serverFrame {
@@ -30,6 +31,7 @@ func errorFrame(requestID string, err error) serverFrame {
 	return serverFrame{
 		Type: "error", RequestID: requestID,
 		Code: description.Code, Error: description.Message, Field: description.Field,
+		RetryAfter: description.RetryAfterSeconds,
 	}
 }
 

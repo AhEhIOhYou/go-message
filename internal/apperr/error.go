@@ -17,6 +17,7 @@ const (
 	Internal     Kind = "internal"
 	TooLarge     Kind = "too_large"
 	Unsupported  Kind = "unsupported"
+	RateLimited Kind = "rate_limited"
 )
 
 type Error struct {
@@ -25,6 +26,7 @@ type Error struct {
 	Message string
 	Field   string
 	Cause   error
+	RetryAfterSeconds int
 }
 
 func (e *Error) Error() string {
@@ -50,7 +52,7 @@ func Describe(err error) *Error {
 	if errors.As(err, &appErr) && appErr != nil && appErr.Code != "" && appErr.Message != "" {
 		switch appErr.Kind {
 		case Validation, Unauthorized, Forbidden, NotFound, Conflict,
-			Unavailable, Internal, TooLarge, Unsupported:
+			Unavailable, Internal, TooLarge, Unsupported, RateLimited:
 			return appErr
 		}
 	}
