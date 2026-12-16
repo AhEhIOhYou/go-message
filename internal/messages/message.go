@@ -3,11 +3,13 @@ package messages
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/AhEhIOhYou/go-message/internal/apperr"
+	"github.com/AhEhIOhYou/go-message/internal/attachments"
 )
 
 var (
@@ -41,6 +43,7 @@ type Message struct {
 	Reply            *ReplyPreview
 	MentionedUserIDs []string
 	Reactions        []Reaction
+	Attachments      []attachments.File
 }
 
 type ReplyPreview struct {
@@ -54,6 +57,7 @@ type SendInput struct {
 	ClientMessageID string
 	Body            string
 	ReplyTo         string
+	AttachmentIDs   []string
 }
 
 type SendResult struct {
@@ -144,7 +148,15 @@ func (s *Service) Send(
 			ErrInvalidMessage, "reply_to", "reply_to must be a UUID",
 		)
 	}
-	if err := validateBody(input.Body); err != nil {
+
+	var err error
+	input.AttachmentIDs, err = normalizeAttachmentIDs(input.AttachmentIDs)
+	if err != nil {
+		return SendResult{}, err
+	}
+	if len(input.AttachmentIDs) > 0 && strings.TrimSpace(input.Body) == "" {
+		input.Body = ""
+	} else if err := validateBody(input.Body); err != nil {
 		return SendResult{}, err
 	}
 
@@ -188,4 +200,24 @@ func validateBody(body string) error {
 		return apperr.Invalid(ErrInvalidMessage, "body", "message body must contain at most 4000 characters")
 	}
 	return nil
+}
+
+func normalizeAttachmentIDs(ids []string) ([]string, error) {
+	if len(ids) > 4 {
+		return nil, apperr.Invalid(
+			ErrInvalidMessage, "attachment_ids", "at most four attachments are allowed",
+		)
+	}
+
+	result := make([]string, 0, len(ids))
+	for _, id := range ids {
+		id = strings.ToLower(id)
+		if !uuidPattern.MatchString(id) || slices.Contains(result, id) {
+			return nil, apperr.Invalid(
+				ErrInvalidMessage, "attachment_ids", "attachment IDs must be unique UUIDs",
+			)
+		}
+		result = append(result, id)
+	}
+	return result, nil
 }

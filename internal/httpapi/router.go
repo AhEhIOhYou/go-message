@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/AhEhIOhYou/go-message/internal/attachments"
 	authhttp "github.com/AhEhIOhYou/go-message/internal/httpapi/auth"
 	chatshttp "github.com/AhEhIOhYou/go-message/internal/httpapi/chats"
 	messageshttp "github.com/AhEhIOhYou/go-message/internal/httpapi/messages"
@@ -21,6 +22,7 @@ type Dependencies struct {
 	Messages      messageshttp.MessageService
 	WebSocket     http.Handler
 	Users         usershttp.ProfileService
+	Attachments   *attachments.Service
 }
 
 func NewRouter(deps Dependencies) (http.Handler, error) {
@@ -96,7 +98,7 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 		"PUT /chats/{chatID}/read",
 		protectedJSON(messageshttp.MarkRead(deps.Logger, deps.Messages)),
 	)
-	mux.Handle("PATCH /chats/{chatID}/messages/{messageID}", 
+	mux.Handle("PATCH /chats/{chatID}/messages/{messageID}",
 		protectedJSON(messageshttp.ChangeMessage(deps.Logger, deps.Messages)))
 	mux.Handle("DELETE /chats/{chatID}/messages/{messageID}",
 		protected(messageshttp.ChangeMessage(deps.Logger, deps.Messages)))
@@ -105,6 +107,13 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 		protected(messageshttp.SetReaction(deps.Logger, deps.Messages)))
 	mux.Handle("DELETE /chats/{chatID}/messages/{messageID}/reactions/{reaction}",
 		protected(messageshttp.SetReaction(deps.Logger, deps.Messages)))
+
+	if deps.Attachments != nil {
+		mux.Handle("POST /chats/{chatID}/attachments",
+			protected(messageshttp.UploadAttachment(deps.Logger, deps.Attachments)))
+		mux.Handle("GET /chats/{chatID}/attachments/{attachmentID}",
+			protected(messageshttp.DownloadAttachment(deps.Logger, deps.Attachments)))
+	}
 
 	mux.Handle("GET /chats/{chatID}/ws", deps.WebSocket)
 

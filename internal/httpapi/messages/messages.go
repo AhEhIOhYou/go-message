@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/AhEhIOhYou/go-message/internal/attachments"
 	"github.com/AhEhIOhYou/go-message/internal/httpapi/httpx"
 	"github.com/AhEhIOhYou/go-message/internal/messages"
 )
@@ -57,6 +58,7 @@ type MessageResponse struct {
 	Reply            *messages.ReplyPreview `json:"reply,omitempty"`
 	MentionedUserIDs []string               `json:"mentioned_user_ids,omitempty"`
 	Reactions        []reactionResponse     `json:"reactions"`
+	Attachments      []attachments.File     `json:"attachments"`
 }
 
 type reactionResponse struct {
@@ -77,9 +79,10 @@ func SendMessage(
 		}
 
 		var request struct {
-			ClientMessageID string `json:"client_message_id"`
-			Body            string `json:"body"`
-			ReplyTo         string `json:"reply_to"`
+			ClientMessageID string   `json:"client_message_id"`
+			Body            string   `json:"body"`
+			ReplyTo         string   `json:"reply_to"`
+			AttachmentIDs   []string `json:"attachment_ids"`
 		}
 
 		if err := httpx.DecodeJSON(w, r, &request); err != nil {
@@ -98,6 +101,7 @@ func SendMessage(
 				ClientMessageID: request.ClientMessageID,
 				Body:            request.Body,
 				ReplyTo:         request.ReplyTo,
+				AttachmentIDs:   request.AttachmentIDs,
 			},
 		)
 
@@ -139,5 +143,6 @@ func ToMessageResponse(m messages.Message, viewerID string) MessageResponse {
 		Reply:            m.Reply,
 		MentionedUserIDs: m.MentionedUserIDs,
 		Reactions:        reactions,
+		Attachments:      append([]attachments.File{}, m.Attachments...),
 	}
 }

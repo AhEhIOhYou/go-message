@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/AhEhIOhYou/go-message/internal/attachments"
+	attachmentspostgres "github.com/AhEhIOhYou/go-message/internal/attachments/postgres"
 	"github.com/AhEhIOhYou/go-message/internal/auth"
 	authpostgres "github.com/AhEhIOhYou/go-message/internal/auth/postgres"
 	"github.com/AhEhIOhYou/go-message/internal/chats"
@@ -78,6 +80,41 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	profileRepo := userspostgres.NewRepository(pool)
 	profileService := usersapp.NewService(profileRepo)
 
+	attachmentService, err := attachments.NewService(
+		attachmentspostgres.NewRepository(pool),
+		cfg.AttachmentsDir,
+	)
+	if err != nil {
+		return fmt.Errorf("configure attachments: %w", err)
+	}
+
+	pruneCtx, cancelPrune := context.WithCancel(ctx)
+	pruneDone := make(chan struct{})
+	go func() {
+		defer close(pruneDone)
+
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-pruneCtx.Done():
+				return
+			case <-ticker.C:
+				batchCtx, cancel := context.WithTimeout(pruneCtx, 5*time.Second)
+				err := attachmentService.Prune(batchCtx)
+				cancel()
+				if err != nil && pruneCtx.Err() == nil {
+					logger.Error("prune attachments", "error", err)
+				}
+			}
+		}
+	}()
+	defer func() {
+		cancelPrune()
+		<-pruneDone
+	}()
+
 	handler, err := httpapi.NewRouter(httpapi.Dependencies{
 		Logger:        logger,
 		Database:      pool,
@@ -88,6 +125,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		Messages:      messageService,
 		WebSocket:     socketHandler,
 		Users:         profileService,
+		Attachments:   attachmentService,
 	})
 	if err != nil {
 		return fmt.Errorf("create HTTP router: %w", err)

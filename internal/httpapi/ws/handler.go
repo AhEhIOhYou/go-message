@@ -253,6 +253,7 @@ func (h *Handler) readCommands(
 					ClientMessageID: command.ClientMessageID,
 					Body:            command.Body,
 					ReplyTo:         command.ReplyTo,
+					AttachmentIDs:   command.AttachmentIDs,
 				},
 			)
 			cancel()

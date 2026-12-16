@@ -9,9 +9,10 @@ import (
 )
 
 type Config struct {
-	DatabaseURL string
-	HTTPAddr    string
-	JWTSecret   string
+	DatabaseURL    string
+	HTTPAddr       string
+	JWTSecret      string
+	AttachmentsDir string
 }
 
 func Load() (Config, error) {
@@ -20,9 +21,10 @@ func Load() (Config, error) {
 	}
 
 	config := Config{
-		DatabaseURL: os.Getenv("DATABASE_URL"),
-		HTTPAddr:    os.Getenv("HTTP_ADDR"),
-		JWTSecret:   os.Getenv("JWT_SECRET"),
+		DatabaseURL:    os.Getenv("DATABASE_URL"),
+		HTTPAddr:       os.Getenv("HTTP_ADDR"),
+		JWTSecret:      os.Getenv("JWT_SECRET"),
+		AttachmentsDir: os.Getenv("ATTACHMENTS_DIR"),
 	}
 
 	if config.DatabaseURL == "" {
@@ -31,6 +33,10 @@ func Load() (Config, error) {
 
 	if config.HTTPAddr == "" {
 		config.HTTPAddr = ":8071"
+	}
+
+	if config.AttachmentsDir == "" {
+		config.AttachmentsDir = "tmp/attachments"
 	}
 
 	return config, nil

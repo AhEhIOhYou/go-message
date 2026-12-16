@@ -7,12 +7,13 @@ import (
 )
 
 type clientFrame struct {
-	Type            string `json:"type"`
-	Token           string `json:"token"`
-	RequestID       string `json:"request_id"`
-	ClientMessageID string `json:"client_message_id"`
-	Body            string `json:"body"`
-	ReplyTo         string `json:"reply_to"`
+	Type            string   `json:"type"`
+	Token           string   `json:"token"`
+	RequestID       string   `json:"request_id"`
+	ClientMessageID string   `json:"client_message_id"`
+	Body            string   `json:"body"`
+	ReplyTo         string   `json:"reply_to"`
+	AttachmentIDs   []string `json:"attachment_ids"`
 }
 
 type serverFrame struct {

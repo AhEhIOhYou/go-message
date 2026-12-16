@@ -44,6 +44,16 @@ const messageColumns = `
 			WHERE message_id = m.id
 			GROUP BY kind
 		) AS reaction
+	) END,
+	CASE WHEN m.deleted_at IS NULL THEN (
+		SELECT jsonb_agg(jsonb_build_object(
+			'id', a.id::text,
+			'name', a.name,
+			'content_type', a.content_type,
+			'size_bytes', a.size_bytes
+		) ORDER BY a.position)
+		FROM message_attachments AS a
+		WHERE a.message_id = m.id
 	) END
 `
 
@@ -119,10 +129,10 @@ func (r *Repository) Create(
 		)
 	}
 
-	message, err := scanMessage(tx.QueryRow(ctx, `
-		INSERT INTO messages AS m (
-			chat_id, author_id, client_message_id, body, seq,
-			reply_to, mentioned_user_ids
+	var messageID string
+	err = tx.QueryRow(ctx, `
+		INSERT INTO messages (
+			chat_id, author_id, client_message_id, body, seq, reply_to, mentioned_user_ids
 		)
 		VALUES (
 			$1::uuid, $2::uuid, $3::uuid, $4, $5,
@@ -131,16 +141,16 @@ func (r *Repository) Create(
 		)
 		ON CONFLICT ON CONSTRAINT messages_client_message_unique
 		DO NOTHING
-		RETURNING `+messageColumns,
+		RETURNING id::text`,
 		chatID, authorID, input.ClientMessageID, input.Body,
 		lastSeq+1, input.ReplyTo, messages.MentionNames(input.Body),
-	))
+	).Scan(&messageID)
 
 	created := err == nil
 
 	if errors.Is(err, pgx.ErrNoRows) {
-		message, err = scanMessage(tx.QueryRow(ctx, `
-			SELECT `+messageColumns+`
+		err = tx.QueryRow(ctx, `
+			SELECT m.id::text
 			FROM messages AS m
 			WHERE m.chat_id = $1::uuid
 			AND m.author_id = $2::uuid
@@ -148,7 +158,15 @@ func (r *Repository) Create(
 			AND COALESCE(m.original_body_hash, sha256(convert_to(m.body, 'UTF8')))
 				= sha256(convert_to($4::text, 'UTF8'))
 			AND m.reply_to IS NOT DISTINCT FROM NULLIF($5::text, '')::uuid
-		`, chatID, authorID, input.ClientMessageID, input.Body, input.ReplyTo))
+			AND ARRAY(
+				SELECT a.id::text
+				FROM message_attachments AS a
+				WHERE a.message_id = m.id
+				ORDER BY a.position
+			) = COALESCE($6::text[], ARRAY[]::text[])
+		`, chatID, authorID, input.ClientMessageID, input.Body, input.ReplyTo,
+			input.AttachmentIDs,
+		).Scan(&messageID)
 
 		if errors.Is(err, pgx.ErrNoRows) {
 			return messages.SendResult{}, messages.ErrIdempotencyConflict
@@ -169,6 +187,17 @@ func (r *Repository) Create(
 		return messages.SendResult{}, fmt.Errorf(
 			"create or find message: %w", err,
 		)
+	}
+
+	if created && len(input.AttachmentIDs) > 0 {
+		if err := bindAttachments(ctx, tx, messageID, chatID, authorID, input.AttachmentIDs); err != nil {
+			return messages.SendResult{}, err
+		}
+	}
+
+	message, err := loadMessage(ctx, tx, messageID)
+	if err != nil {
+		return messages.SendResult{}, fmt.Errorf("load created message: %w", err)
 	}
 
 	if created {
@@ -211,6 +240,7 @@ func scanMessage(row pgx.Row) (messages.Message, error) {
 		&message.Reply,
 		&message.MentionedUserIDs,
 		&message.Reactions,
+		&message.Attachments,
 	)
 	return message, err
 }
@@ -221,4 +251,33 @@ func loadMessage(ctx context.Context, tx pgx.Tx, messageID string) (messages.Mes
 		FROM messages AS m
 		WHERE m.id = $1::uuid
 	`, messageID))
+}
+
+func bindAttachments(
+	ctx context.Context,
+	tx pgx.Tx,
+	messageID, chatID, authorID string,
+	ids []string,
+) error {
+	tag, err := tx.Exec(ctx, `
+		UPDATE message_attachments AS a
+		SET message_id = $1::uuid, position = items.position
+		FROM unnest($4::text[]) WITH ORDINALITY AS items(id, position)
+		WHERE a.id = items.id::uuid
+		  AND a.chat_id = $2::uuid
+		  AND a.uploader_id = $3::uuid
+		  AND a.message_id IS NULL
+		  AND a.size_bytes IS NOT NULL
+		  AND a.created_at > clock_timestamp() - interval '24 hours'
+	`, messageID, chatID, authorID, ids)
+	if err != nil {
+		return fmt.Errorf("bind attachments: %w", err)
+	}
+	if tag.RowsAffected() != int64(len(ids)) {
+		return apperr.Invalid(
+			messages.ErrInvalidMessage, "attachment_ids",
+			"one or more attachments are unavailable",
+		)
+	}
+	return nil
 }
