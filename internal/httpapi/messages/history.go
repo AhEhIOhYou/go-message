@@ -51,9 +51,9 @@ func History(
 			return
 		}
 
-		items := make([]messageResponse, 0, len(page.Items))
+		items := make([]MessageResponse, 0, len(page.Items))
 		for _, message := range page.Items {
-			items = append(items, toMessageResponse(message))
+			items = append(items, ToMessageResponse(message, userID))
 		}
 
 		w.Header().Set("Cache-Control", "no-store")

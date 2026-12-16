@@ -390,3 +390,11 @@ func (unusedMessageService) Edit(context.Context, string, string, string, string
 func (unusedMessageService) Delete(context.Context, string, string, string) error {
 	panic("unexpected Delete")
 }
+
+func (unusedMessageService) SetReaction(context.Context, string, string, string, string, bool) (messages.Message, error) {
+	panic("unexpected SetReaction")
+}
+
+func (unusedChatService) SetMuted(context.Context, string, string, bool) error {
+	panic("unexpected SetMuted")
+}

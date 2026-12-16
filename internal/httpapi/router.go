@@ -62,6 +62,9 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 	mux.Handle("POST /chats/groups", protectedJSON(chatshttp.CreateGroup(deps.Logger, deps.Chats)))
 	mux.Handle("POST /chats/direct", protectedJSON(chatshttp.OpenDirect(deps.Logger, deps.Chats)))
 	mux.Handle("GET /chats", protected(chatshttp.ListChats(deps.Logger, deps.Chats)))
+	mux.Handle("PUT /chats/{chatID}/mute",
+		protectedJSON(chatshttp.SetMuted(deps.Logger, deps.Chats)),
+	)
 	mux.Handle(
 		"POST /chats/{chatID}/members",
 		protectedJSON(chatshttp.AddMember(deps.Logger, deps.Chats)),
@@ -93,8 +96,15 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 		"PUT /chats/{chatID}/read",
 		protectedJSON(messageshttp.MarkRead(deps.Logger, deps.Messages)),
 	)
-	mux.Handle("PATCH /chats/{chatID}/messages/{messageID}", protectedJSON(messageshttp.ChangeMessage(deps.Logger, deps.Messages)))
-	mux.Handle("DELETE /chats/{chatID}/messages/{messageID}", protected(messageshttp.ChangeMessage(deps.Logger, deps.Messages)))
+	mux.Handle("PATCH /chats/{chatID}/messages/{messageID}", 
+		protectedJSON(messageshttp.ChangeMessage(deps.Logger, deps.Messages)))
+	mux.Handle("DELETE /chats/{chatID}/messages/{messageID}",
+		protected(messageshttp.ChangeMessage(deps.Logger, deps.Messages)))
+
+	mux.Handle("PUT /chats/{chatID}/messages/{messageID}/reactions/{reaction}",
+		protected(messageshttp.SetReaction(deps.Logger, deps.Messages)))
+	mux.Handle("DELETE /chats/{chatID}/messages/{messageID}/reactions/{reaction}",
+		protected(messageshttp.SetReaction(deps.Logger, deps.Messages)))
 
 	mux.Handle("GET /chats/{chatID}/ws", deps.WebSocket)
 

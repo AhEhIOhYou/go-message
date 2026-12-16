@@ -6,16 +6,45 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/AhEhIOhYou/go-message/internal/apperr"
 	"github.com/AhEhIOhYou/go-message/internal/messages"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const messageColumns = `
-	id::text, chat_id::text, author_id::text,
-	COALESCE(client_message_id::text, ''),
-	CASE WHEN deleted_at IS NULL THEN body ELSE '' END,
-	created_at, seq, edited_at, deleted_at, version
+	m.id::text, m.chat_id::text, m.author_id::text,
+	COALESCE(m.client_message_id::text, ''),
+	CASE WHEN m.deleted_at IS NULL THEN m.body ELSE '' END,
+	m.created_at, m.seq, m.edited_at, m.deleted_at, m.version,
+	(
+		SELECT jsonb_build_object(
+			'id', original.id::text,
+			'body', CASE WHEN original.deleted_at IS NULL
+			             THEN left(original.body, 120) ELSE '' END,
+			'deleted', original.deleted_at IS NOT NULL,
+			'version', original.version
+		)
+		FROM messages AS original
+		WHERE original.chat_id = m.chat_id
+		  AND original.id = m.reply_to
+		  AND m.deleted_at IS NULL
+	),
+	CASE WHEN m.deleted_at IS NULL
+	     THEN m.mentioned_user_ids::text[] ELSE ARRAY[]::text[] END,
+	CASE WHEN m.deleted_at IS NULL THEN (
+		SELECT jsonb_agg(
+			jsonb_build_object('kind', reaction.kind, 'userIDs', reaction.user_ids)
+			ORDER BY reaction.kind
+		)
+		FROM (
+			SELECT kind, array_agg(user_id::text ORDER BY user_id) AS user_ids
+			FROM message_reactions
+			WHERE message_id = m.id
+			GROUP BY kind
+		) AS reaction
+	) END
 `
 
 type Repository struct {
@@ -61,9 +90,11 @@ func (r *Repository) Create(
 		WHERE id = $1::uuid
 		FOR NO KEY UPDATE
 	`, chatID).Scan(&lastSeq)
+
 	if errors.Is(err, pgx.ErrNoRows) {
 		return messages.SendResult{}, messages.ErrChatUnavailable
 	}
+
 	if err != nil {
 		return messages.SendResult{}, fmt.Errorf("lock chat for message creation: %w", err)
 	}
@@ -81,6 +112,7 @@ func (r *Repository) Create(
 	if errors.Is(err, pgx.ErrNoRows) {
 		return messages.SendResult{}, messages.ErrChatUnavailable
 	}
+
 	if err != nil {
 		return messages.SendResult{}, fmt.Errorf(
 			"check message author membership: %w", err,
@@ -88,40 +120,49 @@ func (r *Repository) Create(
 	}
 
 	message, err := scanMessage(tx.QueryRow(ctx, `
-        INSERT INTO messages (
-            chat_id,
-            author_id,
-            client_message_id,
-            body,
-			seq
-        )
-        VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5)
-        ON CONFLICT ON CONSTRAINT messages_client_message_unique
-        DO NOTHING
-            RETURNING `+
-		messageColumns,
-		chatID, authorID,
-		input.ClientMessageID,
-		input.Body, lastSeq+1,
-	),
-	)
+		INSERT INTO messages AS m (
+			chat_id, author_id, client_message_id, body, seq,
+			reply_to, mentioned_user_ids
+		)
+		VALUES (
+			$1::uuid, $2::uuid, $3::uuid, $4, $5,
+			NULLIF($6::text, '')::uuid,
+			`+mentionIDsSQL("$1", "$7")+`
+		)
+		ON CONFLICT ON CONSTRAINT messages_client_message_unique
+		DO NOTHING
+		RETURNING `+messageColumns,
+		chatID, authorID, input.ClientMessageID, input.Body,
+		lastSeq+1, input.ReplyTo, messages.MentionNames(input.Body),
+	))
 
 	created := err == nil
 
 	if errors.Is(err, pgx.ErrNoRows) {
 		message, err = scanMessage(tx.QueryRow(ctx, `
 			SELECT `+messageColumns+`
-			FROM messages
-			WHERE chat_id = $1::uuid
-			AND author_id = $2::uuid
-			AND client_message_id = $3::uuid
-			AND COALESCE(original_body_hash, sha256(convert_to(body, 'UTF8')))
+			FROM messages AS m
+			WHERE m.chat_id = $1::uuid
+			AND m.author_id = $2::uuid
+			AND m.client_message_id = $3::uuid
+			AND COALESCE(m.original_body_hash, sha256(convert_to(m.body, 'UTF8')))
 				= sha256(convert_to($4::text, 'UTF8'))
-		`, chatID, authorID, input.ClientMessageID, input.Body))
+			AND m.reply_to IS NOT DISTINCT FROM NULLIF($5::text, '')::uuid
+		`, chatID, authorID, input.ClientMessageID, input.Body, input.ReplyTo))
 
 		if errors.Is(err, pgx.ErrNoRows) {
 			return messages.SendResult{}, messages.ErrIdempotencyConflict
 		}
+	}
+
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) &&
+		pgErr.Code == "23503" &&
+		pgErr.ConstraintName == "messages_reply_same_chat" {
+		return messages.SendResult{}, apperr.Invalid(
+			messages.ErrInvalidMessage, "reply_to",
+			"reply_to must reference a message in this chat",
+		)
 	}
 
 	if err != nil {
@@ -167,7 +208,17 @@ func scanMessage(row pgx.Row) (messages.Message, error) {
 		&message.EditedAt,
 		&message.DeletedAt,
 		&message.Version,
+		&message.Reply,
+		&message.MentionedUserIDs,
+		&message.Reactions,
 	)
-
 	return message, err
+}
+
+func loadMessage(ctx context.Context, tx pgx.Tx, messageID string) (messages.Message, error) {
+	return scanMessage(tx.QueryRow(ctx, `
+		SELECT `+messageColumns+`
+		FROM messages AS m
+		WHERE m.id = $1::uuid
+	`, messageID))
 }

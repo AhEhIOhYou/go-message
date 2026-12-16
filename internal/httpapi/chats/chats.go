@@ -19,6 +19,7 @@ type ChatService interface {
 	ListMembers(context.Context, string, string) ([]chats.ChatParticipant, error)
 	RenameGroup(context.Context, string, string, string) error
 	GrantAdmin(context.Context, string, string, string) error
+	SetMuted(context.Context, string, string, bool) error
 }
 
 type chatResponse struct {
@@ -31,13 +32,15 @@ type chatResponse struct {
 
 type chatSummaryResponse struct {
 	chatResponse
-	MyRole          string                  `json:"my_role"`
-	Peer            *chatPeerResponse       `json:"peer"`
-	LastMessage     *messagePreviewResponse `json:"last_message"`
-	ActivityAt      time.Time               `json:"activity_at"`
-	LastReadSeq     int64                   `json:"last_read_seq"`
-	UnreadCount     int64                   `json:"unread_count"`
-	PeerLastReadSeq *int64                  `json:"peer_last_read_seq"`
+	MyRole           string                  `json:"my_role"`
+	Peer             *chatPeerResponse       `json:"peer"`
+	LastMessage      *messagePreviewResponse `json:"last_message"`
+	ActivityAt       time.Time               `json:"activity_at"`
+	LastReadSeq      int64                   `json:"last_read_seq"`
+	UnreadCount      int64                   `json:"unread_count"`
+	PeerLastReadSeq  *int64                  `json:"peer_last_read_seq"`
+	Muted            bool                    `json:"muted"`
+	HasUnreadMention bool                    `json:"has_unread_mention"`
 }
 
 type chatPeerResponse struct {
@@ -133,11 +136,13 @@ func ListChats(
 					CreatedBy: chat.CreatedBy,
 					CreatedAt: chat.CreatedAt,
 				},
-				MyRole:          chat.MyRole,
-				ActivityAt:      chat.ActivityAt,
-				LastReadSeq:     chat.LastReadSeq,
-				UnreadCount:     chat.UnreadCount,
-				PeerLastReadSeq: chat.PeerLastReadSeq,
+				MyRole:           chat.MyRole,
+				ActivityAt:       chat.ActivityAt,
+				LastReadSeq:      chat.LastReadSeq,
+				UnreadCount:      chat.UnreadCount,
+				PeerLastReadSeq:  chat.PeerLastReadSeq,
+				Muted:            chat.Muted,
+				HasUnreadMention: chat.HasUnreadMention,
 			}
 
 			if peer := chat.Peer; peer != nil {
@@ -200,54 +205,5 @@ func ListMembers(logger *slog.Logger, service ChatService) http.HandlerFunc {
 		w.Header().Set("Cache-Control", "no-store")
 		httpx.RespondJSON(logger, w, r, http.StatusOK,
 			map[string]any{"items": items})
-	}
-}
-
-func RenameGroup(logger *slog.Logger, service ChatService) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		actorID, ok := httpx.UserID(r.Context())
-		if !ok || actorID == "" {
-			httpx.Unauthorized(logger, w, r)
-			return
-		}
-
-		var input struct {
-			Title string `json:"title"`
-		}
-		if err := httpx.DecodeJSON(w, r, &input); err != nil {
-			httpx.RespondDecodeError(logger, w, r, err)
-			return
-		}
-
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-		defer cancel()
-
-		if err := service.RenameGroup(ctx, actorID, r.PathValue("chatID"), input.Title); err != nil {
-			httpx.RespondError(logger, w, r, "chats.rename_group", err)
-			return
-		}
-
-		w.WriteHeader(http.StatusNoContent)
-	}
-}
-
-func GrantAdmin(logger *slog.Logger, service ChatService) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		actorID, ok := httpx.UserID(r.Context())
-		if !ok || actorID == "" {
-			httpx.Unauthorized(logger, w, r)
-			return
-		}
-
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-		defer cancel()
-
-		err := service.GrantAdmin(ctx, actorID, r.PathValue("chatID"), r.PathValue("userID"))
-		if err != nil {
-			httpx.RespondError(logger, w, r, "chats.grant_admin", err)
-			return
-		}
-
-		w.WriteHeader(http.StatusNoContent)
 	}
 }

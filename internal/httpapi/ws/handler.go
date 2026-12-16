@@ -162,7 +162,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 			switch event.Type {
 			case realtime.EventMessageCreated, realtime.EventMessageUpdated:
-				outgoing = messageFrame(event.Type, "", event.Message)
+				outgoing = messageFrame(event.Type, "", userID, event.Message)
 
 			case realtime.EventReadUpdated:
 				outgoing = serverFrame{
@@ -252,6 +252,7 @@ func (h *Handler) readCommands(
 				messages.SendInput{
 					ClientMessageID: command.ClientMessageID,
 					Body:            command.Body,
+					ReplyTo:         command.ReplyTo,
 				},
 			)
 			cancel()
@@ -264,6 +265,7 @@ func (h *Handler) readCommands(
 				reply = messageFrame(
 					"message.accepted",
 					command.RequestID,
+					userID,
 					result.Message,
 				)
 			} else {

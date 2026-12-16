@@ -30,7 +30,17 @@ func (r *Repository) ListForUser(
 				AND unread.author_id <> mine.user_id
 				AND unread.deleted_at IS NULL
 			) AS unread_count,
-			peer_member.last_read_seq
+			peer_member.last_read_seq,
+				mine.muted,
+				EXISTS (
+					SELECT 1
+					FROM messages AS mention
+					WHERE mention.chat_id = c.id
+					AND mention.seq > mine.last_read_seq
+					AND mention.author_id <> mine.user_id
+					AND mention.deleted_at IS NULL
+					AND mine.user_id = ANY(mention.mentioned_user_ids)
+				) AS has_unread_mention
 		FROM chat_members AS mine
 		JOIN chats AS c ON c.id = mine.chat_id
 		LEFT JOIN users AS peer ON c.kind = 'direct' AND peer.id = CASE
@@ -76,6 +86,8 @@ func (r *Repository) ListForUser(
 			&item.LastReadSeq,
 			&item.UnreadCount,
 			&item.PeerLastReadSeq,
+			&item.Muted,
+			&item.HasUnreadMention,
 		); err != nil {
 			return nil, fmt.Errorf("scan chat summary: %w", err)
 		}

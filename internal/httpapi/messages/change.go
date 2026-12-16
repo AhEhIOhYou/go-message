@@ -36,7 +36,7 @@ func ChangeMessage(logger *slog.Logger, service MessageService) http.HandlerFunc
 				httpx.RespondError(logger, w, r, "messages.edit", err)
 				return
 			}
-			httpx.RespondJSON(logger, w, r, http.StatusOK, toMessageResponse(message))
+			httpx.RespondJSON(logger, w, r, http.StatusOK, ToMessageResponse(message, actorID))
 
 		case http.MethodDelete:
 			if err := service.Delete(ctx, actorID, chatID, messageID); err != nil {

@@ -28,21 +28,32 @@ var uuidPattern = regexp.MustCompile(
 )
 
 type Message struct {
-	ID              string
-	ChatID          string
-	AuthorID        string
-	Body            string
-	ClientMessageID string
-	CreatedAt       time.Time
-	EditedAt        *time.Time
-	DeletedAt       *time.Time
-	Version         int64
-	Seq             int64
+	ID               string
+	ChatID           string
+	AuthorID         string
+	Body             string
+	ClientMessageID  string
+	CreatedAt        time.Time
+	EditedAt         *time.Time
+	DeletedAt        *time.Time
+	Version          int64
+	Seq              int64
+	Reply            *ReplyPreview
+	MentionedUserIDs []string
+	Reactions        []Reaction
+}
+
+type ReplyPreview struct {
+	ID      string `json:"id"`
+	Body    string `json:"body"`
+	Deleted bool   `json:"deleted"`
+	Version int64  `json:"version"`
 }
 
 type SendInput struct {
 	ClientMessageID string
 	Body            string
+	ReplyTo         string
 }
 
 type SendResult struct {
@@ -77,6 +88,8 @@ type Repository interface {
 	Delete(ctx context.Context,
 		actorID, chatID, messageID string,
 	) (Message, error)
+
+	SetReaction(ctx context.Context, actorID, chatID, messageID, kind string, active bool) (ReactionResult, error)
 }
 
 type Publisher interface {
@@ -114,6 +127,7 @@ func (s *Service) Send(
 
 	chatID = strings.ToLower(chatID)
 	input.ClientMessageID = strings.ToLower(input.ClientMessageID)
+	input.ReplyTo = strings.ToLower(input.ReplyTo)
 
 	if authorID == "" {
 		return SendResult{}, ErrChatUnavailable
@@ -124,6 +138,11 @@ func (s *Service) Send(
 	}
 	if !uuidPattern.MatchString(input.ClientMessageID) {
 		return SendResult{}, apperr.Invalid(ErrInvalidMessage, "client_message_id", "client_message_id must be a UUID")
+	}
+	if input.ReplyTo != "" && !uuidPattern.MatchString(input.ReplyTo) {
+		return SendResult{}, apperr.Invalid(
+			ErrInvalidMessage, "reply_to", "reply_to must be a UUID",
+		)
 	}
 	if err := validateBody(input.Body); err != nil {
 		return SendResult{}, err

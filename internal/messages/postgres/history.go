@@ -76,8 +76,8 @@ func (r *Repository) History(
 			}
 
 			sql := `SELECT ` + messageColumns + `
-				FROM messages
-				WHERE chat_id = $1::uuid
+				FROM messages AS m
+				WHERE m.chat_id = $1::uuid
 			`
 			args := []any{query.ChatID, query.Limit}
 

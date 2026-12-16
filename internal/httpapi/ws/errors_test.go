@@ -195,3 +195,7 @@ func (errorRepository) Edit(context.Context, string, string, string, string) (me
 func (errorRepository) Delete(context.Context, string, string, string) (messages.Message, error) {
 	panic("unexpected Delete")
 }
+
+func (errorRepository) SetReaction(context.Context, string, string, string, string, bool) (messages.ReactionResult, error) {
+	panic("unexpected SetReaction")
+}
