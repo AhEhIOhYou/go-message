@@ -17,15 +17,15 @@ const (
 	Internal     Kind = "internal"
 	TooLarge     Kind = "too_large"
 	Unsupported  Kind = "unsupported"
-	RateLimited Kind = "rate_limited"
+	RateLimited  Kind = "rate_limited"
 )
 
 type Error struct {
-	Kind    Kind
-	Code    string
-	Message string
-	Field   string
-	Cause   error
+	Kind              Kind
+	Code              string
+	Message           string
+	Field             string
+	Cause             error
 	RetryAfterSeconds int
 }
 

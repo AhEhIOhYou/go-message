@@ -11,10 +11,10 @@ import (
 )
 
 type ErrorResponse struct {
-	Error string `json:"error"`
-	Code  string `json:"code"`
-	Field string `json:"field,omitempty"`
-	RetryAfter int `json:"retry_after,omitempty"`
+	Error      string `json:"error"`
+	Code       string `json:"code"`
+	Field      string `json:"field,omitempty"`
+	RetryAfter int    `json:"retry_after,omitempty"`
 }
 
 func RespondError(logger *slog.Logger, w http.ResponseWriter, r *http.Request, operation string, err error) {
@@ -35,9 +35,9 @@ func RespondError(logger *slog.Logger, w http.ResponseWriter, r *http.Request, o
 	}
 
 	RespondJSON(logger, w, r, status, ErrorResponse{
-		Error: description.Message,
-		Code:  description.Code,
-		Field: description.Field,
+		Error:      description.Message,
+		Code:       description.Code,
+		Field:      description.Field,
 		RetryAfter: description.RetryAfterSeconds,
 	})
 }

@@ -161,22 +161,22 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 
 			switch event.Type {
-				case realtime.EventMessageCreated, realtime.EventMessageUpdated:
-					outgoing = messageFrame(event.Type, "", event.Message)
+			case realtime.EventMessageCreated, realtime.EventMessageUpdated:
+				outgoing = messageFrame(event.Type, "", event.Message)
 
-				case realtime.EventReadUpdated:
-					outgoing = serverFrame{
-						Type: event.Type,
-						Read: &readStateDTO{
-							ChatID:      event.Read.ChatID,
-							UserID:      event.Read.UserID,
-							LastReadSeq: event.Read.LastReadSeq,
-						},
-					}
-
-				default:
-					continue
+			case realtime.EventReadUpdated:
+				outgoing = serverFrame{
+					Type: event.Type,
+					Read: &readStateDTO{
+						ChatID:      event.Read.ChatID,
+						UserID:      event.Read.UserID,
+						LastReadSeq: event.Read.LastReadSeq,
+					},
 				}
+
+			default:
+				continue
+			}
 
 		case reply := <-replies:
 			outgoing = reply

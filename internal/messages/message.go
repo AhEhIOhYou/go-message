@@ -34,10 +34,10 @@ type Message struct {
 	Body            string
 	ClientMessageID string
 	CreatedAt       time.Time
-	EditedAt  *time.Time
-	DeletedAt *time.Time
-	Version   int64
-	Seq				int64
+	EditedAt        *time.Time
+	DeletedAt       *time.Time
+	Version         int64
+	Seq             int64
 }
 
 type SendInput struct {
@@ -71,7 +71,7 @@ type Repository interface {
 
 	Edit(
 		ctx context.Context,
-		 actorID, chatID, messageID, body string,
+		actorID, chatID, messageID, body string,
 	) (Message, error)
 
 	Delete(ctx context.Context,
@@ -88,7 +88,7 @@ type Publisher interface {
 type Service struct {
 	repository Repository
 	publisher  Publisher
-	sendLimit *sendLimiter
+	sendLimit  *sendLimiter
 }
 
 func NewService(
@@ -98,7 +98,7 @@ func NewService(
 	return &Service{
 		repository: repository,
 		publisher:  publisher,
-		sendLimit: newSendLimiter(time.Now),
+		sendLimit:  newSendLimiter(time.Now),
 	}
 }
 
@@ -126,7 +126,7 @@ func (s *Service) Send(
 		return SendResult{}, apperr.Invalid(ErrInvalidMessage, "client_message_id", "client_message_id must be a UUID")
 	}
 	if err := validateBody(input.Body); err != nil {
-		 return SendResult{}, err 
+		return SendResult{}, err
 	}
 
 	if wait := s.sendLimit.take(strings.ToLower(authorID)); wait > 0 {

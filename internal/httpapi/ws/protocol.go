@@ -16,14 +16,14 @@ type clientFrame struct {
 }
 
 type serverFrame struct {
-	Type      string      `json:"type"`
-	RequestID string      `json:"request_id,omitempty"`
-	Code      string      `json:"code,omitempty"`
-	Error     string      `json:"error,omitempty"`
-	Field     string      `json:"field,omitempty"`
-	Message   *messageDTO `json:"message,omitempty"`
-	Read *readStateDTO `json:"read,omitempty"`
-	RetryAfter int `json:"retry_after,omitempty"`
+	Type       string        `json:"type"`
+	RequestID  string        `json:"request_id,omitempty"`
+	Code       string        `json:"code,omitempty"`
+	Error      string        `json:"error,omitempty"`
+	Field      string        `json:"field,omitempty"`
+	Message    *messageDTO   `json:"message,omitempty"`
+	Read       *readStateDTO `json:"read,omitempty"`
+	RetryAfter int           `json:"retry_after,omitempty"`
 }
 
 func errorFrame(requestID string, err error) serverFrame {
@@ -36,16 +36,16 @@ func errorFrame(requestID string, err error) serverFrame {
 }
 
 type messageDTO struct {
-	ID              string    `json:"id"`
-	ChatID          string    `json:"chat_id"`
-	AuthorID        string    `json:"author_id"`
-	ClientMessageID string    `json:"client_message_id,omitempty"`
-	Body            string    `json:"body"`
-	CreatedAt       time.Time `json:"created_at"`
-	EditedAt  *time.Time `json:"edited_at,omitempty"`
-	DeletedAt *time.Time `json:"deleted_at,omitempty"`
-	Version   int64      `json:"version"`
-	Seq 			int64 `json:"seq"`
+	ID              string     `json:"id"`
+	ChatID          string     `json:"chat_id"`
+	AuthorID        string     `json:"author_id"`
+	ClientMessageID string     `json:"client_message_id,omitempty"`
+	Body            string     `json:"body"`
+	CreatedAt       time.Time  `json:"created_at"`
+	EditedAt        *time.Time `json:"edited_at,omitempty"`
+	DeletedAt       *time.Time `json:"deleted_at,omitempty"`
+	Version         int64      `json:"version"`
+	Seq             int64      `json:"seq"`
 }
 
 type readStateDTO struct {
@@ -65,10 +65,10 @@ func messageFrame(kind, requestID string, message messages.Message) serverFrame 
 			ClientMessageID: message.ClientMessageID,
 			Body:            message.Body,
 			CreatedAt:       message.CreatedAt,
-			EditedAt:  message.EditedAt,
-			DeletedAt: message.DeletedAt,
-			Version:   message.Version,
-			Seq:       message.Seq,
+			EditedAt:        message.EditedAt,
+			DeletedAt:       message.DeletedAt,
+			Version:         message.Version,
+			Seq:             message.Seq,
 		},
 	}
 }

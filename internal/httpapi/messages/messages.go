@@ -33,24 +33,24 @@ type MessageService interface {
 		context.Context,
 		string, string, string, string,
 	) (messages.Message, error)
-	
+
 	Delete(
-		context.Context, 
+		context.Context,
 		string, string, string,
 	) error
 }
 
 type messageResponse struct {
-	ID              string    `json:"id"`
-	ChatID          string    `json:"chat_id"`
-	AuthorID        string    `json:"author_id"`
-	ClientMessageID string    `json:"client_message_id,omitempty"`
-	Body            string    `json:"body"`
-	CreatedAt       time.Time `json:"created_at"`
-	EditedAt  *time.Time `json:"edited_at,omitempty"`
-	DeletedAt *time.Time `json:"deleted_at,omitempty"`
-	Version   int64      `json:"version"`
-	Seq 			int64 `json:"seq"`
+	ID              string     `json:"id"`
+	ChatID          string     `json:"chat_id"`
+	AuthorID        string     `json:"author_id"`
+	ClientMessageID string     `json:"client_message_id,omitempty"`
+	Body            string     `json:"body"`
+	CreatedAt       time.Time  `json:"created_at"`
+	EditedAt        *time.Time `json:"edited_at,omitempty"`
+	DeletedAt       *time.Time `json:"deleted_at,omitempty"`
+	Version         int64      `json:"version"`
+	Seq             int64      `json:"seq"`
 }
 
 func SendMessage(

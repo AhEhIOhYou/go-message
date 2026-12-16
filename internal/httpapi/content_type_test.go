@@ -85,7 +85,7 @@ func TestMeUsesAuthenticatedContextWithoutContentType(t *testing.T) {
 	tokens, accessToken := testAccessToken(t)
 	router := newTestRouter(t, httpapi.Dependencies{
 		Tokens: tokens,
-		Users: meProfileService{},
+		Users:  meProfileService{},
 	})
 	request := httptest.NewRequest(http.MethodGet, "/me", nil)
 	request.Header.Set("Authorization", "Bearer "+accessToken)
