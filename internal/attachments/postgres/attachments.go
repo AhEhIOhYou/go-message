@@ -16,15 +16,15 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 	return &Repository{pool: pool}
 }
 
-func (r *Repository) Reserve(ctx context.Context, chatID, userID, name string) (string, error) {
+func (r *Repository) Reserve(ctx context.Context, chatID, userID, name, storage string) (string, error) {
 	var id string
 	err := r.pool.QueryRow(ctx, `
-		INSERT INTO message_attachments (chat_id, uploader_id, name)
-		SELECT chat_id, user_id, $3
+		INSERT INTO message_attachments (chat_id, uploader_id, name, storage)
+		SELECT chat_id, user_id, $3, $4
 		FROM chat_members
 		WHERE chat_id = $1::uuid AND user_id = $2::uuid
 		RETURNING id::text
-	`, chatID, userID, name).Scan(&id)
+	`, chatID, userID, name, storage).Scan(&id)
 
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", attachments.ErrMissing
@@ -54,7 +54,7 @@ func (r *Repository) MarkReady(ctx context.Context, file attachments.File) error
 func (r *Repository) Find(ctx context.Context, chatID, userID, id string) (attachments.File, error) {
 	var file attachments.File
 	err := r.pool.QueryRow(ctx, `
-		SELECT a.id::text, a.name, a.content_type, a.size_bytes
+		SELECT a.id::text, a.name, a.content_type, a.size_bytes, a.storage
 		FROM message_attachments AS a
 		JOIN messages AS m ON m.chat_id = a.chat_id AND m.id = a.message_id
 		JOIN chat_members AS member
@@ -62,7 +62,7 @@ func (r *Repository) Find(ctx context.Context, chatID, userID, id string) (attac
 		WHERE a.chat_id = $1::uuid
 		  AND a.id = $3::uuid
 		  AND m.deleted_at IS NULL
-	`, chatID, userID, id).Scan(&file.ID, &file.Name, &file.ContentType, &file.SizeBytes)
+	`, chatID, userID, id).Scan(&file.ID, &file.Name, &file.ContentType, &file.SizeBytes, &file.Storage)
 
 	if errors.Is(err, pgx.ErrNoRows) {
 		return attachments.File{}, attachments.ErrMissing
@@ -73,28 +73,37 @@ func (r *Repository) Find(ctx context.Context, chatID, userID, id string) (attac
 	return file, nil
 }
 
-func (r *Repository) Prune(ctx context.Context, remove func(string) error) error {
+func (r *Repository) Prune(ctx context.Context, remove func(id, storage string) error) error {
 	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			SELECT id::text
+			SELECT id::text, storage
 			FROM message_attachments
 			WHERE message_id IS NULL AND created_at <= now() - interval '24 hours'
 			ORDER BY created_at
-			LIMIT 100
+			LIMIT 16
 			FOR UPDATE SKIP LOCKED
 		`)
 		if err != nil {
 			return err
 		}
 
-		ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-		if err != nil || len(ids) == 0 {
+		type expired struct {
+			id, storage string
+		}
+		files, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (expired, error) {
+			var file expired
+			err := row.Scan(&file.id, &file.storage)
+			return file, err
+		})
+		if err != nil || len(files) == 0 {
 			return err
 		}
-		for _, id := range ids {
-			if err := remove(id); err != nil {
+		ids := make([]string, 0, len(files))
+		for _, file := range files {
+			if err := remove(file.id, file.storage); err != nil {
 				return err
 			}
+			ids = append(ids, file.id)
 		}
 		_, err = tx.Exec(ctx, `
 			DELETE FROM message_attachments WHERE id = ANY($1::text[]::uuid[])

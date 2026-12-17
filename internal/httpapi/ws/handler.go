@@ -17,6 +17,8 @@ import (
 	"github.com/coder/websocket/wsjson"
 )
 
+const statusAccessTokenInvalid websocket.StatusCode = 4001
+
 type Handler struct {
 	appCtx context.Context
 	stop   context.CancelFunc
@@ -91,9 +93,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID, err := h.tokens.Parse(hello.Token)
-	if hello.Type != "auth" || err != nil {
+	if hello.Type != "auth" {
 		_ = conn.Close(websocket.StatusPolicyViolation, "authentication required")
+		return
+	}
+	userID, err := h.tokens.Parse(hello.Token)
+	if err != nil {
+		_ = conn.Close(statusAccessTokenInvalid, "access token invalid")
 		return
 	}
 
@@ -183,7 +189,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		case <-heartbeat.C:
 			if _, err := h.tokens.Parse(hello.Token); err != nil {
-				_ = conn.Close(websocket.StatusPolicyViolation, "token expired")
+				_ = conn.Close(statusAccessTokenInvalid, "token expired")
 				return
 			}
 
@@ -199,7 +205,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if _, err := h.tokens.Parse(hello.Token); err != nil {
-			_ = conn.Close(websocket.StatusPolicyViolation, "token expired")
+			_ = conn.Close(statusAccessTokenInvalid, "token expired")
 			return
 		}
 
@@ -224,7 +230,7 @@ func (h *Handler) readCommands(
 		}
 
 		if _, err := h.tokens.Parse(token); err != nil {
-			_ = conn.Close(websocket.StatusPolicyViolation, "token expired")
+			_ = conn.Close(statusAccessTokenInvalid, "token expired")
 			return
 		}
 

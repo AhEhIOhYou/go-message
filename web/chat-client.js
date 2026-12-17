@@ -2,7 +2,7 @@ import { messagePage, newID } from "./api.js";
 
 export function createChatClient({
   chatID, getToken, baseURL = location.origin, onChange = () => {}, onActivity = () => {},
-  getPage = messagePage, openSocket = url => new WebSocket(url)
+  getPage = messagePage, openSocket = url => new WebSocket(url), refreshToken
 }) {
   const messages = new Map();
   const pending = new Map();
@@ -95,6 +95,12 @@ export function createChatClient({
     notify();
   }
 
+  function reconnect() {
+    if (stopped) return;
+    retryTimer = setTimeout(connect, retryDelay);
+    retryDelay = Math.min(retryDelay * 2, 10000);
+  }
+
   function connect() {
     state = "connecting";
     notify();
@@ -166,7 +172,7 @@ export function createChatClient({
       }
     };
 
-    current.onclose = event => {
+    current.onclose = async event => {
       clearTimeout(readyTimer);
       if (!isCurrent()) return;
       abort.abort();
@@ -179,8 +185,14 @@ export function createChatClient({
       }
       state = "offline";
       notify();
-      retryTimer = setTimeout(connect, retryDelay);
-      retryDelay = Math.min(retryDelay * 2, 10000);
+      if (event.code === 4001 && refreshToken) {
+        try {
+          await refreshToken(token);
+        } catch (error) {
+          if (error.status === 401 && !stopped) halt("blocked");
+        }
+      }
+      reconnect();
     };
   }
 

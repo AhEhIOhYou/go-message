@@ -9,12 +9,14 @@ import (
 
 	"github.com/AhEhIOhYou/go-message/internal/attachments"
 	attachmentspostgres "github.com/AhEhIOhYou/go-message/internal/attachments/postgres"
+	"github.com/AhEhIOhYou/go-message/internal/attachments/s3store"
 	"github.com/AhEhIOhYou/go-message/internal/auth"
 	authpostgres "github.com/AhEhIOhYou/go-message/internal/auth/postgres"
 	"github.com/AhEhIOhYou/go-message/internal/chats"
 	chatspostgres "github.com/AhEhIOhYou/go-message/internal/chats/postgres"
 	"github.com/AhEhIOhYou/go-message/internal/config"
 	"github.com/AhEhIOhYou/go-message/internal/httpapi"
+	authhttp "github.com/AhEhIOhYou/go-message/internal/httpapi/auth"
 	"github.com/AhEhIOhYou/go-message/internal/postgres"
 	"github.com/AhEhIOhYou/go-message/internal/realtime"
 
@@ -56,6 +58,8 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("configure JWT: %w", err)
 	}
+	sessionRepo := authpostgres.NewSessionRepository(pool)
+	sessions := authhttp.NewSessions(auth.NewSessions(sessionRepo, 30*24*time.Hour), cfg.SecureSessionCookie)
 
 	hub := realtime.NewHub()
 	defer hub.Close()
@@ -80,9 +84,20 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	profileRepo := userspostgres.NewRepository(pool)
 	profileService := usersapp.NewService(profileRepo)
 
+	var remote attachments.Store
+	if cfg.S3Bucket != "" {
+		storageCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		remote, err = s3store.New(storageCtx, cfg.S3Endpoint, cfg.S3Bucket, cfg.S3PathStyle)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("configure S3 attachments: %w", err)
+		}
+	}
 	attachmentService, err := attachments.NewService(
 		attachmentspostgres.NewRepository(pool),
 		cfg.AttachmentsDir,
+		cfg.AttachmentsBackend,
+		remote,
 	)
 	if err != nil {
 		return fmt.Errorf("configure attachments: %w", err)
@@ -102,6 +117,11 @@ func run(ctx context.Context, logger *slog.Logger) error {
 				return
 			case <-ticker.C:
 				batchCtx, cancel := context.WithTimeout(pruneCtx, 5*time.Second)
+				if err := sessionRepo.Prune(batchCtx); err != nil && pruneCtx.Err() == nil {
+					logger.Error("prune sessions", "error", err)
+				}
+				cancel()
+				batchCtx, cancel = context.WithTimeout(pruneCtx, 5*time.Second)
 				err := attachmentService.Prune(batchCtx)
 				cancel()
 				if err != nil && pruneCtx.Err() == nil {
@@ -121,6 +141,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		Registrar:     registration,
 		Authenticator: authentication,
 		Tokens:        tokens,
+		Sessions:      sessions,
 		Chats:         chatService,
 		Messages:      messageService,
 		WebSocket:     socketHandler,

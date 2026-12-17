@@ -7,10 +7,10 @@ const chatID = "room";
 const message = (seq, version = 1, extra = {}) => ({ id: String(seq), seq, version, ...extra });
 const page = (items, next_before = "") => ({ items, next_before });
 
-function fixture(t, getPage) {
+function fixture(t, getPage, options = {}) {
   const sockets = [];
   const client = createChatClient({
-    chatID, getToken: () => "test-token", baseURL: "http://localhost", getPage,
+    chatID, getToken: () => "test-token", baseURL: "http://localhost", getPage, ...options,
     openSocket() {
       const current = {
         readyState: 1, sent: [],
@@ -83,4 +83,24 @@ test("reconnect refetches the loaded window and retries with the original client
   assert.deepEqual(sockets[1].sent.at(-1).attachment_ids, ["image-file", "text-file"]);
   await sockets[1].receive("message.accepted", { message: message(4, 1, { client_message_id: original.client_message_id }) });
   assert.equal(client.getState().pending.length, 0);
+});
+
+test("an expired WebSocket session refreshes before reconnecting", { timeout: 5000 }, async t => {
+  let token = "expired";
+  const { client, sockets } = fixture(t, async () => page([]), {
+    getToken: () => token,
+    async refreshToken(rejected) {
+      assert.equal(rejected, "expired");
+      token = "fresh";
+    }
+  });
+  await sockets[0].receive("ready");
+  client.send("pending");
+  const original = sockets[0].sent.at(-1);
+  sockets[0].close(4001);
+  while (!sockets[1]) await delay(30);
+  sockets[1].onopen();
+  assert.equal(sockets[1].sent[0].token, "fresh");
+  await sockets[1].receive("ready");
+  assert.equal(sockets[1].sent.at(-1).client_message_id, original.client_message_id);
 });

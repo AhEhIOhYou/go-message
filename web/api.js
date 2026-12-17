@@ -21,11 +21,11 @@ export async function request(path, {
   return data;
 }
 
-export function messagePage(chatID, { before = "", query = "", ...options } = {}) {
+export function messagePage(chatID, { before = "", query = "", send = request, ...options } = {}) {
   const params = new URLSearchParams({ limit: "30" });
   if (before) params.set("before", before);
   if (query) params.set("q", query);
-  return request("/chats/" + encodeURIComponent(chatID) + "/messages?" + params, options);
+  return send("/chats/" + encodeURIComponent(chatID) + "/messages?" + params, options);
 }
 
 export function newID() {

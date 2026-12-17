@@ -67,7 +67,7 @@ func UploadAttachment(logger *slog.Logger, service *attachments.Service) http.Ha
 		}
 		defer content.Close()
 
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
 
 		file, err := service.Upload(ctx, r.PathValue("chatID"), userID, files[0].Filename, content)
@@ -87,11 +87,11 @@ func DownloadAttachment(logger *slog.Logger, service *attachments.Service) http.
 			return
 		}
 
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
 		file, content, err := service.Open(
 			ctx, r.PathValue("chatID"), userID, r.PathValue("attachmentID"),
 		)
-		cancel()
 		if err != nil {
 			httpx.RespondError(logger, w, r, "attachments.download", err)
 			return

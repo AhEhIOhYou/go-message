@@ -18,6 +18,7 @@ type Dependencies struct {
 	Registrar     authhttp.Registrar
 	Authenticator authhttp.Authenticator
 	Tokens        authhttp.TokenService
+	Sessions      *authhttp.Sessions
 	Chats         chatshttp.ChatService
 	Messages      messageshttp.MessageService
 	WebSocket     http.Handler
@@ -55,7 +56,11 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 	mux.HandleFunc("GET /readyz", readyz(deps.Database))
 
 	mux.Handle("POST /auth/register", jsonBody(authhttp.Register(deps.Logger, deps.Registrar)))
-	mux.Handle("POST /auth/login", jsonBody(authhttp.Login(deps.Logger, deps.Authenticator, deps.Tokens)))
+	mux.Handle("POST /auth/login", jsonBody(authhttp.Login(deps.Logger, deps.Authenticator, deps.Tokens, deps.Sessions)))
+	if deps.Sessions != nil {
+		mux.Handle("POST /auth/refresh", jsonBody(deps.Sessions.Refresh(deps.Logger, deps.Tokens)))
+		mux.Handle("POST /auth/logout", jsonBody(deps.Sessions.Logout(deps.Logger)))
+	}
 
 	mux.Handle("GET /me", protected(usershttp.Me(deps.Logger, deps.Users)))
 	mux.Handle("PUT /me/username", protectedJSON(usershttp.SetUsername(deps.Logger, deps.Users)))

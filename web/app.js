@@ -14,6 +14,8 @@ const reactions = {
   wow: ["😮", "Удивление"], sad: ["😢", "Грусть"], angry: ["😠", "Злость"]
 };
 let session = null;
+let sessionGeneration = 0;
+const authEvents = typeof BroadcastChannel === "function" ? new BroadcastChannel("messenger-auth") : null;
 let authMode = "login";
 let chats = [];
 let selection = null;
@@ -27,12 +29,40 @@ let editTarget = null;
 
 async function api(path, options = {}) {
   const owner = session;
+  if (!owner) throw Object.assign(new Error("Войдите снова"), { status: 401 });
+  const token = owner.token;
   try {
-    return await request(path, { ...options, token: owner.token });
+    return await request(path, { ...options, token });
   } catch (error) {
-    if (owner === session && error.status === 401) signOut("Войдите снова");
-    throw error;
+    if (error.status !== 401 || owner !== session) throw error;
+    await refreshAccess(owner, token);
+    if (owner !== session) throw new DOMException("Session changed", "AbortError");
+    return request(path, { ...options, token: owner.token });
   }
+}
+
+function authRequest(path, body = {}) {
+  const run = () => request("/auth/" + path, { method: "POST", body });
+  return navigator.locks ? navigator.locks.request("messenger-auth", run) : run();
+}
+
+async function refreshAccess(owner, rejectedToken) {
+  if (!owner || owner !== session) throw new DOMException("Session changed", "AbortError");
+  if (owner.token !== rejectedToken) return;
+  if (!owner.refreshing) {
+    owner.refreshing = authRequest("refresh").then(result => {
+      if (owner !== session) throw new DOMException("Session changed", "AbortError");
+      if (result.user_id !== owner.profile.id) {
+        signOut("Войдите снова");
+        throw Object.assign(new Error("Войдите снова"), { status: 401 });
+      }
+      owner.token = result.access_token;
+    }).catch(error => {
+      if (error.status === 401 && owner === session) signOut("Войдите снова");
+      throw error;
+    }).finally(() => { owner.refreshing = null; });
+  }
+  await owner.refreshing;
 }
 
 const attachments = setupAttachments({ api, getCurrent: () => selection });
@@ -173,6 +203,7 @@ function showProfile() {
 }
 
 function signOut(message = "") {
+  sessionGeneration += 1;
   listRequest?.abort();
   clearInterval(pollTimer);
   clearTimeout(refreshTimer);
@@ -185,6 +216,21 @@ function signOut(message = "") {
   $("#auth-form").elements.password.value = "";
   $("#chat-filter").value = "";
   showError("#auth-error", message);
+}
+
+authEvents?.addEventListener("message", () => signOut());
+
+async function openSession(token, generation) {
+  const profile = await request("/me", { token });
+  if (generation !== sessionGeneration) return;
+  clearInterval(pollTimer);
+  session = { token, profile };
+  $("#auth-form").elements.password.value = "";
+  $("#auth").hidden = true;
+  workspace.hidden = false;
+  showProfile();
+  await refreshChats();
+  if (session?.profile === profile) pollTimer = setInterval(refreshChats, 15000);
 }
 
 for (const tab of document.querySelectorAll("[data-auth]")) {
@@ -212,19 +258,32 @@ $("#auth-form").addEventListener("submit", event => {
     if (authMode === "register") await request("/auth/register", {
       method: "POST", body: { email, password, display_name }
     });
-    const result = await request("/auth/login", { method: "POST", body: { email, password } });
-    const profile = await request("/me", { token: result.access_token });
-    session = { token: result.access_token, profile };
-    form.elements.password.value = "";
-    $("#auth").hidden = true;
-    workspace.hidden = false;
-    showProfile();
-    await refreshChats();
-    if (session) pollTimer = setInterval(refreshChats, 15000);
+    const generation = ++sessionGeneration;
+    const result = await authRequest("login", { email, password });
+    authEvents?.postMessage("changed");
+    await openSession(result.access_token, generation);
   });
 });
 
-$("#logout").onclick = () => signOut();
+$("#logout").onclick = event => attempt(event.currentTarget, "#list-error", async () => {
+  await authRequest("logout");
+  signOut();
+  authEvents?.postMessage("changed");
+});
+
+async function restoreSession() {
+  const generation = sessionGeneration;
+  const submit = $("#auth-form button[type=submit]");
+  submit.disabled = true;
+  try {
+    const result = await authRequest("refresh");
+    await openSession(result.access_token, generation);
+  } catch (error) {
+    if (error.status !== 401 && generation === sessionGeneration) showError("#auth-error", error);
+  } finally {
+    submit.disabled = false;
+  }
+}
 $("#chat-filter").oninput = renderChats;
 $("#new-chat").onclick = dialogs.openNew;
 $("#members").onclick = dialogs.openMembers;
@@ -279,7 +338,9 @@ function selectChat(chat) {
   };
   current.client = createChatClient({
     chatID: chat.id,
+    getPage: (id, options) => messagePage(id, { ...options, send: api }),
     getToken: () => session.token,
+    refreshToken: token => refreshAccess(session, token),
     onChange(state) {
       if (selection !== current) return;
       renderConversation(state);
@@ -670,7 +731,7 @@ async function findMessages(query, more = false) {
   showError("#chat-error");
   renderConversation();
   try {
-    const page = await messagePage(chatID, { query, before: search.before, token: session.token, signal });
+    const page = await messagePage(chatID, { query, before: search.before, signal, send: api });
     if (signal.aborted) return;
     search.items.push(...page.items);
     search.before = page.next_before;
@@ -723,3 +784,5 @@ function removeMessage(message, control) {
     queueRefresh();
   });
 }
+
+restoreSession();

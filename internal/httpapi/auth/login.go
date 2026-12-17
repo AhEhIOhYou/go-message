@@ -33,6 +33,7 @@ func Login(
 	logger *slog.Logger,
 	service Authenticator,
 	tokens TokenService,
+	sessions *Sessions,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -60,6 +61,14 @@ func Login(
 		if err != nil {
 			httpx.RespondError(logger, w, r, "auth.issue_token", err)
 			return
+		}
+		if sessions != nil {
+			refresh, err := sessions.service.Start(ctx, user.ID)
+			if err != nil {
+				httpx.RespondError(logger, w, r, "auth.start_session", err)
+				return
+			}
+			sessions.setCookie(w, r, refresh)
 		}
 
 		httpx.RespondJSON(logger, w, r, http.StatusOK, loginResponse{

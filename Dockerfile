@@ -24,6 +24,11 @@ ENTRYPOINT ["/usr/local/bin/goose"]
 CMD ["up"]
 
 FROM runtime AS api
+USER root
+RUN mkdir -p /app/attachments \
+    && chown 65532:65532 /app/attachments \
+    && chmod 0700 /app/attachments
+USER 65532:65532
 COPY --from=build /out/api /usr/local/bin/api
 COPY web ./web
 EXPOSE 8071

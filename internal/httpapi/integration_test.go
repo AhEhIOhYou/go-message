@@ -20,6 +20,7 @@ import (
 	"github.com/AhEhIOhYou/go-message/internal/chats"
 	chatpg "github.com/AhEhIOhYou/go-message/internal/chats/postgres"
 	"github.com/AhEhIOhYou/go-message/internal/httpapi"
+	authhttp "github.com/AhEhIOhYou/go-message/internal/httpapi/auth"
 	wshttp "github.com/AhEhIOhYou/go-message/internal/httpapi/ws"
 	"github.com/AhEhIOhYou/go-message/internal/messages"
 	msgpg "github.com/AhEhIOhYou/go-message/internal/messages/postgres"
@@ -111,6 +112,7 @@ func startIntegration(t *testing.T) integrationAPI {
 	messageService := messages.NewService(msgpg.NewRepository(db), hub)
 	handler, err := httpapi.NewRouter(httpapi.Dependencies{
 		Logger: logger, Database: db, Tokens: token,
+		Sessions:  authhttp.NewSessions(auth.NewSessions(authpg.NewSessionRepository(db), time.Hour), false),
 		Registrar: auth.NewService(authRepo, hasher), Authenticator: login,
 		Users: users.NewService(userpg.NewRepository(db)),
 		Chats: chats.NewService(chatpg.NewRepository(db), hub), Messages: messageService,

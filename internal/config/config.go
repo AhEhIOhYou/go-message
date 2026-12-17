@@ -4,15 +4,21 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 
 	"github.com/joho/godotenv"
 )
 
 type Config struct {
-	DatabaseURL    string
-	HTTPAddr       string
-	JWTSecret      string
-	AttachmentsDir string
+	DatabaseURL         string
+	HTTPAddr            string
+	JWTSecret           string
+	AttachmentsDir      string
+	AttachmentsBackend  string
+	S3Endpoint          string
+	S3Bucket            string
+	S3PathStyle         bool
+	SecureSessionCookie bool
 }
 
 func Load() (Config, error) {
@@ -21,10 +27,13 @@ func Load() (Config, error) {
 	}
 
 	config := Config{
-		DatabaseURL:    os.Getenv("DATABASE_URL"),
-		HTTPAddr:       os.Getenv("HTTP_ADDR"),
-		JWTSecret:      os.Getenv("JWT_SECRET"),
-		AttachmentsDir: os.Getenv("ATTACHMENTS_DIR"),
+		DatabaseURL:        os.Getenv("DATABASE_URL"),
+		HTTPAddr:           os.Getenv("HTTP_ADDR"),
+		JWTSecret:          os.Getenv("JWT_SECRET"),
+		AttachmentsDir:     os.Getenv("ATTACHMENTS_DIR"),
+		AttachmentsBackend: os.Getenv("ATTACHMENTS_BACKEND"),
+		S3Endpoint:         os.Getenv("S3_ENDPOINT"),
+		S3Bucket:           os.Getenv("S3_BUCKET"),
 	}
 
 	if config.DatabaseURL == "" {
@@ -37,6 +46,30 @@ func Load() (Config, error) {
 
 	if config.AttachmentsDir == "" {
 		config.AttachmentsDir = "tmp/attachments"
+	}
+	if config.AttachmentsBackend == "" {
+		config.AttachmentsBackend = "disk"
+	}
+	switch config.AttachmentsBackend {
+	case "disk":
+	case "s3":
+		if config.S3Bucket == "" {
+			return Config{}, errors.New("S3_BUCKET is required for S3 attachments")
+		}
+	default:
+		return Config{}, errors.New("ATTACHMENTS_BACKEND must be disk or s3")
+	}
+	for name, target := range map[string]*bool{
+		"S3_PATH_STYLE":         &config.S3PathStyle,
+		"SESSION_COOKIE_SECURE": &config.SecureSessionCookie,
+	} {
+		if value := os.Getenv(name); value != "" {
+			parsed, err := strconv.ParseBool(value)
+			if err != nil {
+				return Config{}, fmt.Errorf("invalid %s: %w", name, err)
+			}
+			*target = parsed
+		}
 	}
 
 	return config, nil
