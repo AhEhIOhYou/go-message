@@ -15,7 +15,7 @@ export async function request(path, {
     ? await response.json() : null;
   if (!response.ok) {
     throw Object.assign(new Error(data?.error || "Ошибка запроса · HTTP " + response.status), {
-      status: response.status
+      status: response.status, code: data?.code
     });
   }
   return data;

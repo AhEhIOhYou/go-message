@@ -31,3 +31,23 @@ export async function attempt(control, errorID, action) {
   }
 }
 
+export function trackViewport() {
+  const viewport = window.visualViewport;
+  if (!viewport) return;
+  let frame = 0;
+  const update = () => {
+    frame = 0;
+    if (viewport.height <= 0 || Math.abs(viewport.scale - 1) > 0.01) return;
+    const root = document.documentElement;
+    root.style.setProperty("--visible-height", viewport.height + "px");
+    root.style.setProperty("--visible-top", viewport.offsetTop + "px");
+    root.toggleAttribute("data-short-viewport", viewport.height < 300);
+  };
+  const schedule = () => {
+    if (!frame) frame = requestAnimationFrame(update);
+  };
+  viewport.addEventListener("resize", schedule);
+  viewport.addEventListener("scroll", schedule);
+  window.addEventListener("pageshow", schedule);
+  update();
+}

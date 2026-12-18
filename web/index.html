@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Мессенджер</title>
   <link rel="stylesheet" href="/assets/style.css">
   <script type="module" src="/assets/app.js"></script>
@@ -20,6 +20,22 @@
       <label>Пароль<input name="password" type="password" autocomplete="current-password" required></label>
       <p class="error" id="auth-error" role="alert"></p>
       <button class="primary" type="submit">Войти</button>
+    </form>
+  </main>
+
+  <main id="username-step" class="auth" hidden>
+    <form id="username-form" class="auth-form">
+      <h1>Выберите username</h1>
+      <label>Username
+        <input name="username" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="done"
+          aria-describedby="username-hint username-error" required>
+      </label>
+      <p class="field-hint" id="username-hint">3–32 латинские буквы, цифры или знака подчёркивания.</p>
+      <p class="error" id="username-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button id="username-logout" class="quiet" type="button">Выйти</button>
+        <button class="primary" type="submit">Продолжить</button>
+      </div>
     </form>
   </main>
 
@@ -41,7 +57,7 @@
     <section id="chat-empty" class="empty" aria-label="Переписка">Выберите чат</section>
     <section id="conversation" class="conversation" aria-label="Переписка" hidden>
       <header class="chat-header">
-        <button id="back" class="quiet back" type="button">К чатам</button>
+        <button id="back" class="quiet back" type="button" aria-label="К чатам">‹</button>
         <div class="chat-heading">
           <h2 id="chat-title"></h2>
           <p id="chat-status" aria-live="polite"></p>
@@ -66,15 +82,15 @@
         <p id="chat-error" class="error" role="alert"></p>
         <div id="reply-draft" class="reply-draft" hidden>
           <span id="reply-draft-text"></span>
-          <button id="reply-cancel" class="quiet" type="button">Отмена</button>
+          <button id="reply-cancel" class="quiet icon-button" type="button" aria-label="Отменить ответ">×</button>
         </div>
         <form id="send-form">
           <ul id="attachment-draft" class="attachment-list" hidden></ul>
-          <label><span class="sr-only">Сообщение</span><textarea name="body" rows="2" placeholder="Сообщение" maxlength="4000"></textarea></label>
+          <label><span class="sr-only">Сообщение</span><textarea name="body" rows="1" placeholder="Сообщение" maxlength="4000" enterkeyhint="send"></textarea></label>
           <div class="composer-actions">
             <input id="attachment-input" type="file" multiple hidden>
-            <button id="attach" class="quiet" type="button">Прикрепить</button>
-            <button id="send" class="primary" type="submit">Отправить</button>
+            <button id="attach" class="quiet icon-button" type="button" aria-label="Прикрепить файл" title="Прикрепить файл">+</button>
+            <button id="send" class="primary icon-button" type="submit" aria-label="Отправить" title="Отправить">↑</button>
           </div>
         </form>
       </footer>
@@ -120,7 +136,7 @@
   <dialog id="profile-dialog" aria-labelledby="profile-title">
     <h2 id="profile-title">Профиль</h2>
     <form id="profile-form">
-      <label>Username<input name="username" pattern="[A-Za-z0-9_]{3,32}" title="От 3 до 32 латинских букв, цифр или знаков подчёркивания" required></label>
+      <label>Username<input name="username" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" aria-describedby="profile-error" required></label>
       <p class="error" id="profile-error" role="alert"></p>
       <div class="dialog-actions"><button type="submit" class="primary">Сохранить</button><button type="submit" class="quiet" formmethod="dialog" formnovalidate>Отмена</button></div>
     </form>
@@ -135,9 +151,11 @@
     </form>
   </dialog>
 
-  <dialog id="reaction-dialog" aria-labelledby="reaction-title">
-    <h2 id="reaction-title">Реакция</h2>
+  <dialog id="message-actions-dialog" aria-labelledby="message-actions-title">
+    <h2 id="message-actions-title" class="sr-only">Действия с сообщением</h2>
+    <p id="message-actions-info" class="field-hint"></p>
     <div id="reaction-options" class="reaction-options"></div>
+    <div id="message-actions" class="message-actions"></div>
     <form method="dialog" class="dialog-close"><button type="submit" class="quiet">Закрыть</button></form>
   </dialog>
 

@@ -2,11 +2,18 @@ import { messagePage, request } from "./api.js";
 import { setupAttachments } from "./chat-attachments.js";
 import { createChatClient } from "./chat-client.js";
 import { setupChatDialogs } from "./chat-dialogs.js";
-import { attempt, button, element, showError } from "./dom.js";
+import { attempt, button, element, showError, trackViewport } from "./dom.js";
+
+trackViewport();
 
 const $ = selector => document.querySelector(selector);
 const timeline = $("#timeline");
 const workspace = $("#workspace");
+const authForm = $("#auth-form");
+const authTabs = [...authForm.querySelectorAll("[data-auth]")];
+const usernameForm = $("#username-form");
+const profileForm = $("#profile-form");
+const messageActionsDialog = $("#message-actions-dialog");
 const time = new Intl.DateTimeFormat("ru", { hour: "2-digit", minute: "2-digit" });
 const day = new Intl.DateTimeFormat("ru", { day: "numeric", month: "short" });
 const reactions = {
@@ -26,6 +33,7 @@ let searchRequest;
 let search = null;
 let readTimer;
 let editTarget = null;
+let messageActionTarget = null;
 
 async function api(path, options = {}) {
   const owner = session;
@@ -204,6 +212,7 @@ function showProfile() {
 
 function signOut(message = "") {
   sessionGeneration += 1;
+  session?.controller.abort();
   listRequest?.abort();
   clearInterval(pollTimer);
   clearTimeout(refreshTimer);
@@ -212,8 +221,12 @@ function signOut(message = "") {
   session = null;
   chats = [];
   workspace.hidden = true;
+  $("#username-step").hidden = true;
+  usernameForm.reset();
+  usernameForm.elements.username.removeAttribute("aria-invalid");
+  showError("#username-error");
   $("#auth").hidden = false;
-  $("#auth-form").elements.password.value = "";
+  authForm.elements.password.value = "";
   $("#chat-filter").value = "";
   showError("#auth-error", message);
 }
@@ -224,56 +237,88 @@ async function openSession(token, generation) {
   const profile = await request("/me", { token });
   if (generation !== sessionGeneration) return;
   clearInterval(pollTimer);
-  session = { token, profile };
-  $("#auth-form").elements.password.value = "";
+  session = { token, profile, controller: new AbortController() };
+  authForm.elements.password.value = "";
   $("#auth").hidden = true;
+  if (!profile.username) {
+    workspace.hidden = true;
+    $("#username-step").hidden = false;
+    return;
+  }
+  await openWorkspace();
+}
+
+async function openWorkspace() {
+  $("#username-step").hidden = true;
   workspace.hidden = false;
   showProfile();
+  clearInterval(pollTimer);
+  pollTimer = setInterval(refreshChats, 15000);
   await refreshChats();
-  if (session?.profile === profile) pollTimer = setInterval(refreshChats, 15000);
 }
 
-for (const tab of document.querySelectorAll("[data-auth]")) {
-  tab.addEventListener("click", () => {
-    authMode = tab.dataset.auth;
-    const register = authMode === "register";
-    $("#name-field").hidden = !register;
-    $("#name-field input").required = register;
-    const password = $("#auth-form").elements.password;
-    password.autocomplete = register ? "new-password" : "current-password";
-    password.minLength = register ? 12 : 1;
-    $("#auth-form button[type=submit]").textContent = register ? "Зарегистрироваться" : "Войти";
-    for (const item of document.querySelectorAll("[data-auth]")) {
-      item.setAttribute("aria-pressed", String(item === tab));
-    }
-    showError("#auth-error");
-  });
+function setAuthMode(mode) {
+  authMode = mode;
+  const register = mode === "register";
+  $("#name-field").hidden = !register;
+  authForm.elements.display_name.required = register;
+  authForm.elements.password.autocomplete = register ? "new-password" : "current-password";
+  authForm.elements.password.minLength = register ? 12 : 1;
+  authForm.querySelector("button[type=submit]").textContent = register ? "Зарегистрироваться" : "Войти";
+  for (const tab of authTabs) tab.setAttribute("aria-pressed", String(tab.dataset.auth === mode));
+  showError("#auth-error");
 }
 
-$("#auth-form").addEventListener("submit", event => {
+for (const tab of authTabs) tab.addEventListener("click", () => setAuthMode(tab.dataset.auth));
+
+authForm.addEventListener("submit", event => {
   event.preventDefault();
-  const form = event.currentTarget;
-  const { email, password, display_name } = Object.fromEntries(new FormData(form));
-  attempt(event.submitter, "#auth-error", async () => {
-    if (authMode === "register") await request("/auth/register", {
-      method: "POST", body: { email, password, display_name }
-    });
-    const generation = ++sessionGeneration;
-    const result = await authRequest("login", { email, password });
-    authEvents?.postMessage("changed");
-    await openSession(result.access_token, generation);
+  const submit = event.submitter || authForm.querySelector("button[type=submit]");
+  if (session || submit.disabled) return;
+  const { email, password, display_name } = Object.fromEntries(new FormData(authForm));
+  const register = authMode === "register";
+  const generation = ++sessionGeneration;
+  attempt(submit, "#auth-error", async () => {
+    let accountCreated = false;
+    for (const tab of authTabs) tab.disabled = true;
+    try {
+      if (register) {
+        await request("/auth/register", { method: "POST", body: { email, password, display_name } });
+        if (generation !== sessionGeneration) return;
+        accountCreated = true;
+        setAuthMode("login");
+      }
+      const result = await authRequest("login", { email, password });
+      if (generation !== sessionGeneration) return;
+      authEvents?.postMessage("changed");
+      await openSession(result.access_token, generation);
+    } catch (error) {
+      if (generation !== sessionGeneration) return;
+      if (register && error.code === "email_taken") {
+        setAuthMode("login");
+        throw new Error("Этот email уже зарегистрирован. Войдите, чтобы продолжить.");
+      }
+      if (accountCreated) throw new Error("Аккаунт создан. Войдите, чтобы продолжить.");
+      throw error;
+    } finally {
+      for (const tab of authTabs) tab.disabled = false;
+    }
   });
 });
 
-$("#logout").onclick = event => attempt(event.currentTarget, "#list-error", async () => {
-  await authRequest("logout");
-  signOut();
-  authEvents?.postMessage("changed");
-});
+for (const [control, errorID] of [["#logout", "#list-error"], ["#username-logout", "#username-error"]]) {
+  $(control).onclick = event => attempt(event.currentTarget, errorID, async () => {
+    const owner = session;
+    await authRequest("logout");
+    if (session !== owner) return;
+    signOut();
+    authEvents?.postMessage("changed");
+  });
+}
 
 async function restoreSession() {
   const generation = sessionGeneration;
-  const submit = $("#auth-form button[type=submit]");
+  const submit = authForm.querySelector("button[type=submit]");
   submit.disabled = true;
   try {
     const result = await authRequest("refresh");
@@ -290,23 +335,74 @@ $("#members").onclick = dialogs.openMembers;
 $("#back").onclick = closeConversation;
 
 $("#profile").onclick = () => {
-  $("#profile-form").elements.username.value = session.profile.username || "";
+  profileForm.elements.username.value = session.profile.username || "";
+  profileForm.elements.username.removeAttribute("aria-invalid");
   showError("#profile-error");
   $("#profile-dialog").showModal();
 };
 
-$("#profile-form").onsubmit = event => {
-  if (event.submitter.formMethod === "dialog") return;
+function submitUsername(event, errorID, onSaved) {
+  if (event.submitter?.formMethod === "dialog") return;
   event.preventDefault();
-  const username = event.currentTarget.elements.username.value;
-  attempt(event.submitter, "#profile-error", async () => {
-    await api("/me/username", { method: "PUT", body: { username } });
-    session.profile = await api("/me");
-    showProfile();
-    $("#profile-dialog").close();
-    await refreshChats();
+  const form = event.currentTarget;
+  const field = form.elements.username;
+  const submit = event.submitter || form.querySelector('button[type="submit"]');
+  const cancel = form.querySelector('[formmethod="dialog"]');
+  const owner = session;
+  if (!owner || submit.disabled) return;
+  const raw = field.value.trim().replace(/^@/, "");
+  if (!/^[A-Za-z0-9_]{3,32}$/.test(raw)) {
+    field.setAttribute("aria-invalid", "true");
+    showError(errorID, "Введите от 3 до 32 латинских букв, цифр или знаков подчёркивания.");
+    field.focus({ preventScroll: true });
+    return;
+  }
+  const username = raw.toLowerCase();
+  attempt(submit, errorID, async () => {
+    field.readOnly = true;
+    if (cancel) cancel.disabled = true;
+    try {
+      await api("/me/username", {
+        method: "PUT", body: { username }, signal: owner.controller.signal
+      });
+      if (owner !== session) return;
+      owner.profile = { ...owner.profile, username };
+      await onSaved();
+    } catch (error) {
+      if (owner !== session) return;
+      if (error.code === "username_taken") {
+        field.setAttribute("aria-invalid", "true");
+        throw new Error("Этот username уже занят. Выберите другой.");
+      }
+      if (error.status === 401) {
+        signOut("Войдите снова, чтобы продолжить");
+        return;
+      }
+      if (!error.status || error.status >= 500) throw new Error("Не удалось сохранить username. Повторите попытку.");
+      throw error;
+    } finally {
+      field.readOnly = false;
+      if (cancel) cancel.disabled = false;
+    }
   });
-};
+}
+
+for (const [form, errorID] of [[usernameForm, "#username-error"], [profileForm, "#profile-error"]]) {
+  form.elements.username.addEventListener("input", event => {
+    event.target.removeAttribute("aria-invalid");
+    showError(errorID);
+  });
+}
+
+usernameForm.onsubmit = event => submitUsername(event, "#username-error", openWorkspace);
+$("#profile-dialog").addEventListener("cancel", event => {
+  if (profileForm.elements.username.readOnly) event.preventDefault();
+});
+profileForm.onsubmit = event => submitUsername(event, "#profile-error", async () => {
+  showProfile();
+  $("#profile-dialog").close();
+  await refreshChats();
+});
 
 function closeConversation() {
   clearTimeout(readTimer);
@@ -315,7 +411,7 @@ function closeConversation() {
   old?.filesController.abort();
   old?.client.stop();
   attachments.closePreview();
-  if ($("#reaction-dialog").open) $("#reaction-dialog").close();
+  if (messageActionsDialog.open) messageActionsDialog.close();
   if ($("#members-dialog").open) $("#members-dialog").close();
   if ($("#edit-dialog").open) $("#edit-dialog").close();
   closeSearch(false);
@@ -399,8 +495,12 @@ async function jumpToReply(id) {
         renderConversation(state);
         const selector = '[data-message-id="' + CSS.escape(id) + '"]';
         const node = timeline.querySelector(selector);
-        node?.scrollIntoView({ block: "center" });
-        node?.focus({ preventScroll: true });
+        if (node) {
+          const item = node.getBoundingClientRect();
+          const viewport = timeline.getBoundingClientRect();
+          timeline.scrollTop += item.top - viewport.top - (viewport.height - item.height) / 2;
+          node.focus({ preventScroll: true });
+        }
         return;
       }
 
@@ -462,25 +562,58 @@ function reactionButton(current, message, kind, summary, action) {
   return control;
 }
 
-function openReactions(current, message) {
-  const dialog = $("#reaction-dialog");
+function messageMore(id) {
+  return timeline.querySelector('[data-message-id="' + CSS.escape(id) + '"] .message-more');
+}
+
+messageActionsDialog.addEventListener("close", () => {
+  if (messageActionsDialog.open) return;
+  const target = messageActionTarget;
+  messageActionTarget = null;
+  if (target && selection === target.current && document.activeElement === document.body) {
+    messageMore(target.id)?.focus({ preventScroll: true });
+  }
+});
+
+function openMessageActions(current, message, own, delivery) {
+  messageActionTarget = { current, id: message.id };
+  const latest = () => current.client.getState().messages.find(item => item.id === message.id) || message;
+  const action = run => control => {
+    const item = latest();
+    messageActionsDialog.close();
+    if (selection === current && !item.deleted_at) run(item, control);
+  };
+  $("#message-actions-info").textContent = [
+    time.format(new Date(message.created_at)), message.edited_at && "Изменено", delivery
+  ].filter(Boolean).join(" · ");
   $("#reaction-options").replaceChildren(...Object.keys(reactions).map(kind =>
-    reactionButton(current, message, kind, message.reactions?.find(item => item.kind === kind), () => {
-      dialog.close();
-      const latest = current.client.getState().messages.find(item => item.id === message.id) || message;
-      if (!latest.deleted_at) setReaction(current, latest, kind);
-    })
+    reactionButton(current, message, kind, message.reactions?.find(item => item.kind === kind),
+      action(item => setReaction(current, item, kind)))
   ));
-  dialog.showModal();
+  const reply = button("Ответить", action(item => {
+    current.replyDraft = item;
+    renderReplyDraft();
+    $("#send-form textarea").focus({ preventScroll: true });
+  }));
+  reply.disabled = current.uploading;
+  const actions = $("#message-actions");
+  actions.replaceChildren(reply);
+  if (own) {
+    if (message.body) actions.append(button("Изменить", action(openEdit)));
+    actions.append(button("Удалить", action(removeMessage), "quiet danger"));
+  }
+  messageActionsDialog.showModal();
 }
 
 function renderMessage(message, state, known) {
   const current = selection;
   const chat = selection.chat;
   const own = message.author_id === session.profile.id;
-  const entry = element("li", "message" + (own ? " own" : "") + (message.deleted_at ? " deleted" : ""));
-  entry.dataset.messageId = message.id;
-  entry.tabIndex = -1;
+  const row = element("li", "message-row" + (own ? " own" : ""));
+  row.dataset.messageId = message.id;
+  row.tabIndex = -1;
+  const entry = element("div", "message" + (message.deleted_at ? " deleted" : ""));
+  row.append(entry);
   if (!own && chat.kind === "group") {
     entry.append(element("p", "message-author", selection.members.get(message.author_id)?.display_name || "Участник"));
   }
@@ -505,41 +638,44 @@ function renderMessage(message, state, known) {
     if (message.attachments?.length) entry.append(attachments.renderList(current, message.attachments));
     const summaries = (message.reactions || []).filter(item => Object.hasOwn(reactions, item.kind));
     if (summaries.length) {
-      const row = element("div", "message-reactions");
-      row.append(...summaries.map(item =>
+      const reactionRow = element("div", "message-reactions");
+      reactionRow.append(...summaries.map(item =>
         reactionButton(current, message, item.kind, item, () => setReaction(current, message, item.kind))
       ));
-      entry.append(row);
+      entry.append(reactionRow);
     }
   }
   const meta = element("div", "message-meta");
   const stamp = element("time", "", time.format(new Date(message.created_at)));
   stamp.dateTime = message.created_at;
   stamp.title = new Date(message.created_at).toLocaleString("ru");
-  meta.append(stamp);
-  if (!message.deleted_at && message.edited_at) meta.append(element("span", "", "изменено"));
-
-  if (!message.deleted_at) {
-    const reply = button("Ответить", () => {
-      if (current.uploading) return;
-      selection.replyDraft = message;
-      renderReplyDraft();
-      $("#send-form textarea").focus();
-    });
-    const react = button("Реакция", () => openReactions(current, message));
-    react.disabled = current.reacting.has(message.id);
-    meta.append(reply, react);
+  if (!message.deleted_at && message.edited_at) {
+    const edited = element("abbr", "message-edited", "изм.");
+    edited.title = "Изменено";
+    meta.append(edited);
   }
-
+  meta.append(stamp);
+  let delivery = "";
   if (own && !message.deleted_at) {
     const readers = chat.kind === "direct" ? [chat.peer].filter(Boolean) : [...selection.members.values()];
     const count = readers.filter(reader => reader.id !== session.profile.id &&
       (state.reads.get(reader.id) || 0) >= message.seq).length;
-    meta.append(element("span", "", count ? (chat.kind === "group" ? "Прочитали: " + count : "Прочитано") : "Доставлено"));
-    meta.append(button("Изменить", () => openEdit(message)), button("Удалить", control => removeMessage(message, control)));
+    delivery = count ? (chat.kind === "group" ? "Прочитали: " + count : "Прочитано") : "Доставлено";
+    const mark = element("span", "delivery-mark" + (count ? " read" : ""), count ? "✓✓" : "✓");
+    mark.setAttribute("aria-hidden", "true");
+    mark.title = delivery;
+    meta.append(mark, element("span", "sr-only", delivery));
   }
   entry.append(meta);
-  return entry;
+
+  if (!message.deleted_at) {
+    const more = button("⋯", () => openMessageActions(current, message, own, delivery), "quiet icon-button message-more");
+    more.setAttribute("aria-label", "Действия с сообщением");
+    more.setAttribute("aria-haspopup", "dialog");
+    more.title = "Действия с сообщением";
+    row.append(more);
+  }
+  return row;
 }
 
 function renderConversation(state = selection?.client.getState()) {
@@ -548,6 +684,8 @@ function renderConversation(state = selection?.client.getState()) {
   $("#chat-status").textContent = statuses[state.state] || "";
   renderComposer(state);
   const list = $("#message-list");
+  const focusedMessage = document.activeElement?.matches(".message-more")
+    ? document.activeElement.closest("[data-message-id]").dataset.messageId : null;
   const previousHeight = timeline.scrollHeight;
   const previousTop = timeline.scrollTop;
   const known = new Map(state.messages.map(message => [message.id, message]));
@@ -570,17 +708,20 @@ function renderConversation(state = selection?.client.getState()) {
     const stored = new Set(state.messages.filter(message => message.author_id === session.profile.id).map(message => message.client_message_id));
     for (const item of state.pending) {
       if (stored.has(item.clientMessageID)) continue;
-      const bubble = element("li", "message own");
-      const meta = element("div", "message-meta", item.error || (state.state === "ready" ? "Отправляется" : "Ожидает подключения"));
+      const row = element("li", "message-row own");
+      const bubble = element("div", "message");
+      const meta = element("div", "message-meta pending-meta", item.error || (state.state === "ready" ? "Отправляется" : "Ожидает подключения"));
       if (item.error) meta.append(button("Повторить", () => selection.client.retry(item.clientMessageID)));
       if (item.body) bubble.append(messageBody(item.body));
       if (item.attachments.length) bubble.append(attachments.renderList(selection, item.attachments, true));
       bubble.append(meta);
-      list.append(bubble);
+      row.append(bubble);
+      list.append(row);
     }
     if (selection.follow) timeline.scrollTop = timeline.scrollHeight;
     else if (selection.prepending) timeline.scrollTop = previousTop + timeline.scrollHeight - previousHeight;
   }
+  if (focusedMessage) messageMore(focusedMessage)?.focus({ preventScroll: true });
   scheduleRead(state);
 }
 
@@ -617,6 +758,9 @@ timeline.onscroll = () => {
   if (selection.follow) scheduleRead();
 };
 window.addEventListener("focus", () => scheduleRead());
+new ResizeObserver(() => {
+  if (selection?.follow && !search) timeline.scrollTop = timeline.scrollHeight;
+}).observe(timeline);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && session) {
     scheduleRead();
@@ -627,10 +771,13 @@ document.addEventListener("visibilitychange", () => {
 function renderComposer(state = selection?.client.getState()) {
   const uploading = Boolean(selection?.uploading);
   const blocked = state?.state === "blocked";
+  const send = $("#send");
   $("#send-form").elements.body.readOnly = uploading || blocked;
   $("#reply-cancel").disabled = uploading;
-  $("#send").disabled = uploading || blocked;
-  $("#send").textContent = uploading ? "Загрузка…" : "Отправить";
+  send.disabled = uploading || blocked;
+  send.textContent = uploading ? "…" : "↑";
+  send.title = uploading ? "Загрузка вложений" : "Отправить";
+  send.setAttribute("aria-label", send.title);
 }
 
 $("#send-form textarea").onkeydown = event => {
@@ -674,7 +821,7 @@ $("#send-form").onsubmit = async event => {
   renderReplyDraft();
   attachments.renderDraft();
   field.value = "";
-  field.focus();
+  field.focus({ preventScroll: true });
 };
 
 $("#load-older").onclick = async () => {
@@ -698,7 +845,7 @@ $("#load-older").onclick = async () => {
 $("#search-toggle").onclick = () => {
   $("#search-form").hidden = false;
   $("#search-toggle").setAttribute("aria-expanded", "true");
-  $("#search-form").elements.query.focus();
+  $("#search-form").elements.query.focus({ preventScroll: true });
 };
 $("#search-close").onclick = () => closeSearch();
 $("#search-form").onsubmit = event => {
