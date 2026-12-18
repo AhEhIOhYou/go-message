@@ -36,6 +36,7 @@ import (
 type integrationAPI struct {
 	t      *testing.T
 	server *httptest.Server
+	db     *pgxpool.Pool
 }
 
 type account struct{ id, token string }
@@ -109,7 +110,7 @@ func startIntegration(t *testing.T) integrationAPI {
 	hasher := auth.Argon2idHasher{}
 	login, err := auth.NewLoginService(authRepo, hasher)
 	requireNoError(t, err)
-	messageService := messages.NewService(msgpg.NewRepository(db), hub)
+	messageService := messages.NewService(msgpg.NewRepository(db, false), hub)
 	handler, err := httpapi.NewRouter(httpapi.Dependencies{
 		Logger: logger, Database: db, Tokens: token,
 		Sessions:  authhttp.NewSessions(auth.NewSessions(authpg.NewSessionRepository(db), time.Hour), false),
@@ -121,7 +122,7 @@ func startIntegration(t *testing.T) integrationAPI {
 	requireNoError(t, err)
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	return integrationAPI{t, server}
+	return integrationAPI{t: t, server: server, db: db}
 }
 
 func (api integrationAPI) call(who account, method, path string, body object, status int) object {
@@ -151,6 +152,9 @@ func (api integrationAPI) call(who account, method, path string, body object, st
 	}
 	if status == http.StatusNoContent {
 		return nil
+	}
+	if contentType := resp.Header.Get("Content-Type"); contentType != "application/json" {
+		api.t.Fatalf("%s %s: Content-Type = %q, want application/json", method, path, contentType)
 	}
 	var result object
 	requireNoError(api.t, json.NewDecoder(resp.Body).Decode(&result))

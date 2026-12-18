@@ -59,12 +59,15 @@ services:
       AWS_REGION: garage
       AWS_ACCESS_KEY_ID: ${GARAGE_ACCESS_KEY:?set GARAGE_ACCESS_KEY}
       AWS_SECRET_ACCESS_KEY: ${GARAGE_SECRET_KEY:?set GARAGE_SECRET_KEY}
+      AMQP_URL: amqp://messenger:${RELEASE_RABBITMQ_PASSWORD:?set RELEASE_RABBITMQ_PASSWORD}@rabbitmq:5672/
     volumes:
       - attachments_data:/app/attachments
     depends_on:
       migrate:
         condition: service_completed_successfully
       garage:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8071/readyz"]
@@ -83,7 +86,22 @@ services:
       api:
         condition: service_healthy
 
+  rabbitmq:
+    image: rabbitmq:4.4.2-alpine
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: messenger
+      RABBITMQ_DEFAULT_PASS: ${RELEASE_RABBITMQ_PASSWORD:?set RELEASE_RABBITMQ_PASSWORD}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
 volumes:
   postgres_data:
   attachments_data:
   garage_data:
+  rabbitmq_data:

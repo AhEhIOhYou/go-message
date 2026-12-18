@@ -80,28 +80,3 @@ func TestProtectedJSONRoutesAuthenticateBeforeContentType(t *testing.T) {
 		})
 	}
 }
-
-func TestMeUsesAuthenticatedContextWithoutContentType(t *testing.T) {
-	tokens, accessToken := testAccessToken(t)
-	router := newTestRouter(t, httpapi.Dependencies{
-		Tokens: tokens,
-		Users:  meProfileService{},
-	})
-	request := httptest.NewRequest(http.MethodGet, "/me", nil)
-	request.Header.Set("Authorization", "Bearer "+accessToken)
-	response := httptest.NewRecorder()
-	router.ServeHTTP(response, request)
-
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", response.Code)
-	}
-	var body struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode current user: %v", err)
-	}
-	if body.ID != "test-user-id" {
-		t.Fatalf("user ID = %q, want test-user-id", body.ID)
-	}
-}

@@ -19,6 +19,7 @@ type Config struct {
 	S3Bucket            string
 	S3PathStyle         bool
 	SecureSessionCookie bool
+	AMQPURL string
 }
 
 func Load() (Config, error) {
@@ -34,6 +35,7 @@ func Load() (Config, error) {
 		AttachmentsBackend: os.Getenv("ATTACHMENTS_BACKEND"),
 		S3Endpoint:         os.Getenv("S3_ENDPOINT"),
 		S3Bucket:           os.Getenv("S3_BUCKET"),
+		AMQPURL:  os.Getenv("AMQP_URL"),
 	}
 
 	if config.DatabaseURL == "" {

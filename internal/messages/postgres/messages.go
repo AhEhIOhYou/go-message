@@ -8,6 +8,8 @@ import (
 
 	"github.com/AhEhIOhYou/go-message/internal/apperr"
 	"github.com/AhEhIOhYou/go-message/internal/messages"
+	"github.com/AhEhIOhYou/go-message/internal/realtime"
+	"github.com/AhEhIOhYou/go-message/internal/realtime/outbox"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -59,12 +61,13 @@ const messageColumns = `
 
 type Repository struct {
 	pool *pgxpool.Pool
+	useOutbox bool
 }
 
 var _ messages.Repository = (*Repository)(nil)
 
-func NewRepository(pool *pgxpool.Pool) *Repository {
-	return &Repository{pool: pool}
+func NewRepository(pool *pgxpool.Pool, useOutbox bool) *Repository {
+	return &Repository{pool: pool, useOutbox: useOutbox}
 }
 
 func (r *Repository) Create(
@@ -208,6 +211,17 @@ func (r *Repository) Create(
 		`, chatID, message.Seq)
 		if err != nil {
 			return messages.SendResult{}, fmt.Errorf("advance chat message sequence: %w", err)
+		}
+	}
+
+	if created && r.useOutbox {
+		err := outbox.Enqueue(ctx, tx, outbox.Event{
+			Type:      realtime.EventMessageCreated,
+			ChatID:    chatID,
+			MessageID: message.ID,
+		})
+		if err != nil {
+			return messages.SendResult{}, fmt.Errorf("enqueue message.created: %w", err)
 		}
 	}
 

@@ -19,6 +19,7 @@ import (
 	authhttp "github.com/AhEhIOhYou/go-message/internal/httpapi/auth"
 	"github.com/AhEhIOhYou/go-message/internal/postgres"
 	"github.com/AhEhIOhYou/go-message/internal/realtime"
+	"github.com/AhEhIOhYou/go-message/internal/realtime/rabbitmq"
 
 	"github.com/AhEhIOhYou/go-message/internal/messages"
 	messagespostgres "github.com/AhEhIOhYou/go-message/internal/messages/postgres"
@@ -28,6 +29,10 @@ import (
 	usersapp "github.com/AhEhIOhYou/go-message/internal/users"
 	userspostgres "github.com/AhEhIOhYou/go-message/internal/users/postgres"
 )
+
+type localUpdates struct{ *realtime.Hub }
+
+func (localUpdates) MessageCreated(messages.Message) {}
 
 func run(ctx context.Context, logger *slog.Logger) error {
 	cfg, err := config.Load()
@@ -67,8 +72,14 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	stopHubShutdown := context.AfterFunc(ctx, hub.Close)
 	defer stopHubShutdown()
 
-	messageRepository := messagespostgres.NewRepository(pool)
-	messageService := messages.NewService(messageRepository, hub)
+	distributed := cfg.AMQPURL != ""
+	messageRepository := messagespostgres.NewRepository(pool, distributed)
+
+	var publisher messages.Publisher = hub
+	if distributed {
+		publisher = localUpdates{hub}
+	}
+	messageService := messages.NewService(messageRepository, publisher)
 
 	socketHandler := wshttp.NewHandler(
 		ctx,
@@ -77,6 +88,25 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		messageService,
 		hub,
 	)
+
+	if distributed {
+		relay := rabbitmq.New(
+			cfg.AMQPURL, pool, hub, messageRepository.LoadRealtimeMessage, logger,
+		)
+		socketHandler.UseBroker(relay.StreamContext, messageRepository.CanRead)
+
+		relayCtx, stopRelay := context.WithCancel(ctx)
+		relayDone := make(chan struct{})
+		go func() {
+			defer close(relayDone)
+			relay.Run(relayCtx)
+		}()
+
+		defer func() {
+			stopRelay()
+			<-relayDone
+		}()
+	}
 
 	groupRepository := chatspostgres.NewRepository(pool)
 	chatService := chats.NewService(groupRepository, hub)

@@ -32,6 +32,9 @@ type Handler struct {
 	stopping bool
 	active   sync.WaitGroup
 	done     chan struct{}
+
+	streamContext func() context.Context
+	canRead       func(context.Context, string, string) (bool, error)
 }
 
 func NewHandler(
@@ -53,6 +56,14 @@ func NewHandler(
 	}
 }
 
+func (h *Handler) UseBroker(
+	streamContext func() context.Context,
+	canRead func(context.Context, string, string) (bool, error),
+) {
+	h.streamContext = streamContext
+	h.canRead = canRead
+}
+
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !h.begin() {
 		httpx.RespondError(
@@ -72,6 +83,20 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
+
+	if h.streamContext != nil {
+		stream := h.streamContext()
+		if stream == nil || stream.Err() != nil {
+			httpx.RespondError(h.logger, w, r, "ws.connect", &apperr.Error{
+				Kind: apperr.Unavailable, Code: "realtime_unavailable",
+				Message: "realtime is reconnecting",
+			})
+			return
+		}
+
+		stop := context.AfterFunc(stream, cancel)
+		defer stop()
+	}
 
 	stopShutdown := context.AfterFunc(h.appCtx, cancel)
 	defer stopShutdown()
@@ -164,6 +189,21 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if !open {
 				_ = conn.Close(websocket.StatusTryAgainLater, "subscription closed")
 				return
+			}
+
+			if h.canRead != nil {
+				checkCtx, stop := context.WithTimeout(ctx, 3*time.Second)
+				allowed, err := h.canRead(checkCtx, chatID, userID)
+				stop()
+
+				if err != nil {
+					_ = conn.Close(websocket.StatusTryAgainLater, "membership check unavailable")
+					return
+				}
+				if !allowed {
+					_ = conn.Close(websocket.StatusPolicyViolation, "chat unavailable")
+					return
+				}
 			}
 
 			switch event.Type {
