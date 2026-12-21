@@ -9,7 +9,9 @@ import (
 	authhttp "github.com/AhEhIOhYou/go-message/internal/httpapi/auth"
 	chatshttp "github.com/AhEhIOhYou/go-message/internal/httpapi/chats"
 	messageshttp "github.com/AhEhIOhYou/go-message/internal/httpapi/messages"
+	notificationshttp "github.com/AhEhIOhYou/go-message/internal/httpapi/notifications"
 	usershttp "github.com/AhEhIOhYou/go-message/internal/httpapi/users"
+	"github.com/AhEhIOhYou/go-message/internal/notifications"
 )
 
 type Dependencies struct {
@@ -24,6 +26,7 @@ type Dependencies struct {
 	WebSocket     http.Handler
 	Users         usershttp.ProfileService
 	Attachments   *attachments.Service
+	Notifications *notifications.Service
 }
 
 func NewRouter(deps Dependencies) (http.Handler, error) {
@@ -120,15 +123,33 @@ func NewRouter(deps Dependencies) (http.Handler, error) {
 			protected(messageshttp.DownloadAttachment(deps.Logger, deps.Attachments)))
 	}
 
+	if deps.Notifications != nil {
+		mux.Handle("GET /auth/push/key",
+			protected(notificationshttp.PublicKey(
+				deps.Logger, deps.Notifications,
+			)),
+		)
+
+		handler := notificationshttp.Subscription(
+			deps.Logger, deps.Notifications,
+		)
+
+		mux.Handle("PUT /auth/push/subscription",
+			protectedJSON(handler),
+		)
+
+		mux.Handle("DELETE /auth/push/subscription",
+			protectedJSON(handler),
+		)
+	}
+
 	mux.Handle("GET /chats/{chatID}/ws", deps.WebSocket)
 
-	mux.Handle(
-		"GET /assets/",
-		http.StripPrefix(
-			"/assets/",
-			http.FileServer(http.Dir("web")),
-		),
-	)
+	assets := http.StripPrefix("/assets/", http.FileServer(http.Dir("web")))
+	mux.HandleFunc("GET /assets/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		assets.ServeHTTP(w, r)
+	})
 
 	return withRequestID(deps.Logger, withAccessLog(deps.Logger, mux)), nil
 }

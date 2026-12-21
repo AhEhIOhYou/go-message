@@ -60,6 +60,9 @@ services:
       AWS_ACCESS_KEY_ID: ${GARAGE_ACCESS_KEY:?set GARAGE_ACCESS_KEY}
       AWS_SECRET_ACCESS_KEY: ${GARAGE_SECRET_KEY:?set GARAGE_SECRET_KEY}
       AMQP_URL: amqp://messenger:${RELEASE_RABBITMQ_PASSWORD:?set RELEASE_RABBITMQ_PASSWORD}@rabbitmq:5672/
+      PUSH_PUBLIC_KEY: ${RELEASE_PUSH_PUBLIC_KEY:-}
+      PUSH_PRIVATE_KEY: ${RELEASE_PUSH_PRIVATE_KEY:-}
+      PUSH_SUBSCRIBER: ${RELEASE_PUSH_SUBSCRIBER:-}
     volumes:
       - attachments_data:/app/attachments
     depends_on:

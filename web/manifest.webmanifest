@@ -1,0 +1,11 @@
+{
+  "id": "/assets/",
+  "name": "Go Мессенджер",
+  "short_name": "Go Мессенджер",
+  "lang": "ru",
+  "start_url": "/assets/",
+  "scope": "/assets/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff"
+}

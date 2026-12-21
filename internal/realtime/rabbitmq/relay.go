@@ -54,8 +54,13 @@ func (r *Relay) Run(ctx context.Context) {
 }
 
 func (r *Relay) runConnection(ctx context.Context) error {
-	var socket net.Conn
-	conn, err := amqp.DialConfig(r.url, amqp.Config{
+	conn, socket, err := dialBroker(ctx, r.url)
+	if err != nil {
+		return fmt.Errorf("dial RabbitMQ: %w", err)
+	}
+	defer socket.Close()
+
+	conn, err = amqp.DialConfig(r.url, amqp.Config{
 		Heartbeat: 5 * time.Second,
 		Dial: func(network, address string) (net.Conn, error) {
 			dialer := net.Dialer{Timeout: 2 * time.Second}
@@ -81,7 +86,7 @@ func (r *Relay) runConnection(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := in.ExchangeDeclare(exchange, "fanout", true, false, false, false, nil); err != nil {
+	if err := declarePushQueue(in); err != nil {
 		return err
 	}
 	queue, err := in.QueueDeclare("", false, true, true, false, nil)
@@ -153,9 +158,11 @@ func (r *Relay) publishLoop(ctx context.Context, ch *amqp.Channel, socket net.Co
 
 			confirm, err := ch.PublishWithDeferredConfirmWithContext(
 				ctx, exchange, "", false, false, amqp.Publishing{
-					ContentType: "application/json",
-					MessageId:   id,
-					Body:        payload,
+					ContentType:  "application/json",
+					MessageId:    id,
+					Body:         payload,
+					DeliveryMode: amqp.Persistent,
+					Timestamp:    time.Now(),
 				},
 			)
 			if err != nil {
@@ -213,4 +220,39 @@ func pause(ctx context.Context, delay time.Duration) bool {
 	case <-timer.C:
 		return true
 	}
+}
+
+func dialBroker(
+	ctx context.Context,
+	brokerURL string,
+) (*amqp.Connection, net.Conn, error) {
+	var socket net.Conn
+
+	conn, err := amqp.DialConfig(brokerURL, amqp.Config{
+		Heartbeat: 5 * time.Second,
+		Dial: func(network, address string) (net.Conn, error) {
+			dialer := net.Dialer{
+				Timeout: 2 * time.Second,
+			}
+
+			c, err := dialer.DialContext(ctx, network, address)
+			if err != nil {
+				return nil, err
+			}
+
+			_ = c.SetDeadline(time.Now().Add(3 * time.Second))
+			socket = c
+
+			return c, nil
+		},
+	})
+
+	if err != nil {
+		if socket != nil {
+			_ = socket.Close()
+		}
+		return nil, nil, err
+	}
+
+	return conn, socket, nil
 }

@@ -19,17 +19,28 @@ export function setupAttachments({ api, getCurrent }) {
   const input = $("#attachment-input");
   const attach = $("#attach");
   const draft = $("#attachment-draft");
+  const conversation = $("#conversation");
   const dialog = $("#attachment-dialog");
   const image = $("#attachment-image");
   const status = $("#attachment-status");
   let previewRequest;
   let previewURL;
+  let dragDepth = 0;
+
+  function canAddFiles(chat) {
+    return chat && !chat.uploading && chat.client.getState().state !== "blocked";
+  }
+
+  function clearDrop() {
+    dragDepth = 0;
+    conversation.classList.remove("file-drop-active");
+  }
 
   function renderDraft() {
     const chat = getCurrent();
     const files = chat?.files || [];
-    attach.disabled = !chat || chat.uploading || files.length >= maxFiles ||
-      chat.client.getState().state === "blocked";
+    attach.disabled = !canAddFiles(chat) || files.length >= maxFiles;
+    if (!canAddFiles(chat)) clearDrop();
     draft.hidden = !files.length;
     draft.replaceChildren(...files.map(entry => {
       const row = element("li");
@@ -47,12 +58,9 @@ export function setupAttachments({ api, getCurrent }) {
     }));
   }
 
-  attach.onclick = () => input.click();
-  input.onchange = () => {
+  function addFiles(files) {
     const chat = getCurrent();
-    const files = [...input.files];
-    input.value = "";
-    if (!chat || chat.uploading || !files.length) return;
+    if (!canAddFiles(chat) || !files.length) return;
     if (chat.files.length + files.length > maxFiles) {
       showError("#chat-error", "К сообщению можно прикрепить до четырёх файлов.");
       return;
@@ -65,7 +73,60 @@ export function setupAttachments({ api, getCurrent }) {
     chat.files.push(...files.map(file => ({ file, uploaded: null })));
     showError("#chat-error");
     renderDraft();
+  }
+
+  attach.onclick = () => input.click();
+  input.onchange = () => {
+    const files = [...input.files];
+    input.value = "";
+    addFiles(files);
   };
+
+  function isFileDrag(event) {
+    return Array.from(event.dataTransfer?.types || []).includes("Files") || Boolean(event.dataTransfer?.files?.length);
+  }
+
+  conversation.addEventListener("dragenter", event => {
+    if (!isFileDrag(event)) return;
+    event.preventDefault();
+    dragDepth += 1;
+    conversation.classList.toggle("file-drop-active", Boolean(canAddFiles(getCurrent())));
+  });
+
+  conversation.addEventListener("dragover", event => {
+    if (!isFileDrag(event)) return;
+    event.preventDefault();
+    const allowed = Boolean(canAddFiles(getCurrent()));
+    event.dataTransfer.dropEffect = allowed ? "copy" : "none";
+    conversation.classList.toggle("file-drop-active", allowed);
+  });
+
+  conversation.addEventListener("dragleave", () => {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) clearDrop();
+  });
+
+  conversation.addEventListener("drop", event => {
+    if (!isFileDrag(event)) return;
+    event.preventDefault();
+    clearDrop();
+    if (!canAddFiles(getCurrent())) return;
+    const items = Array.from(event.dataTransfer.items || []);
+    if (items.some(item => item.webkitGetAsEntry?.()?.isDirectory)) {
+      showError("#chat-error", "Перетащите отдельные файлы.");
+      return;
+    }
+    addFiles(Array.from(event.dataTransfer.files || []));
+  });
+
+  document.addEventListener("dragover", event => {
+    if (isFileDrag(event)) event.preventDefault();
+  });
+  document.addEventListener("drop", event => {
+    if (isFileDrag(event)) event.preventDefault();
+    clearDrop();
+  });
+  document.addEventListener("dragend", clearDrop);
 
   async function upload(chat) {
     for (const entry of chat.files) {

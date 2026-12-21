@@ -57,6 +57,7 @@ func (r *Repository) ListForUser(
 			LIMIT 1
 		) AS last ON true
 		WHERE mine.user_id = $1::uuid
+			AND (c.kind <> 'direct' OR c.created_by = mine.user_id OR mine.direct_opened OR c.last_message_seq > 0)
 		ORDER BY activity_at DESC, c.id DESC
 	`
 

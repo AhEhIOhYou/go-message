@@ -27,7 +27,7 @@ func (s *Sessions) Refresh(logger *slog.Logger, tokens TokenService) http.Handle
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 
-		session, err := s.service.Refresh(ctx, readRefreshCookie(r))
+		session, err := s.service.Refresh(ctx, ReadRefreshCookie(r))
 		if err != nil {
 			httpx.RespondError(logger, w, r, "auth.refresh", err)
 			return
@@ -52,7 +52,7 @@ func (s *Sessions) Logout(logger *slog.Logger) http.HandlerFunc {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 
-		if err := s.service.End(ctx, readRefreshCookie(r)); err != nil {
+		if err := s.service.End(ctx, ReadRefreshCookie(r)); err != nil {
 			httpx.RespondError(logger, w, r, "auth.logout", err)
 			return
 		}
@@ -61,7 +61,7 @@ func (s *Sessions) Logout(logger *slog.Logger) http.HandlerFunc {
 	}
 }
 
-func readRefreshCookie(r *http.Request) string {
+func ReadRefreshCookie(r *http.Request) string {
 	cookie, err := r.Cookie(refreshCookie)
 	if err != nil {
 		return ""

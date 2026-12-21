@@ -19,7 +19,10 @@ type Config struct {
 	S3Bucket            string
 	S3PathStyle         bool
 	SecureSessionCookie bool
-	AMQPURL string
+	AMQPURL             string
+	PushPublicKey       string
+	PushPrivateKey      string
+	PushSubscriber      string
 }
 
 func Load() (Config, error) {
@@ -35,7 +38,10 @@ func Load() (Config, error) {
 		AttachmentsBackend: os.Getenv("ATTACHMENTS_BACKEND"),
 		S3Endpoint:         os.Getenv("S3_ENDPOINT"),
 		S3Bucket:           os.Getenv("S3_BUCKET"),
-		AMQPURL:  os.Getenv("AMQP_URL"),
+		AMQPURL:            os.Getenv("AMQP_URL"),
+		PushPublicKey:      os.Getenv("PUSH_PUBLIC_KEY"),
+		PushPrivateKey:     os.Getenv("PUSH_PRIVATE_KEY"),
+		PushSubscriber:     os.Getenv("PUSH_SUBSCRIBER"),
 	}
 
 	if config.DatabaseURL == "" {

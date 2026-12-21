@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -17,6 +18,8 @@ import (
 	"github.com/AhEhIOhYou/go-message/internal/config"
 	"github.com/AhEhIOhYou/go-message/internal/httpapi"
 	authhttp "github.com/AhEhIOhYou/go-message/internal/httpapi/auth"
+	"github.com/AhEhIOhYou/go-message/internal/notifications"
+	notificationspostgres "github.com/AhEhIOhYou/go-message/internal/notifications/postgres"
 	"github.com/AhEhIOhYou/go-message/internal/postgres"
 	"github.com/AhEhIOhYou/go-message/internal/realtime"
 	"github.com/AhEhIOhYou/go-message/internal/realtime/rabbitmq"
@@ -165,6 +168,56 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		<-pruneDone
 	}()
 
+	var notificationService *notifications.Service
+
+	if cfg.PushPublicKey != "" ||
+		cfg.PushPrivateKey != "" ||
+		cfg.PushSubscriber != "" {
+
+		if !distributed {
+			return errors.New("RabbitMQ is required for push delivery")
+		}
+
+		repo := notificationspostgres.NewRepository(pool)
+
+		notificationService, err = notifications.NewService(
+			repo, cfg.PushPublicKey,
+		)
+		if err != nil {
+			return fmt.Errorf("configure notifications: %w", err)
+		}
+
+		dispatcher, err := notifications.NewDispatcher(
+			repo,
+			cfg.PushPublicKey,
+			cfg.PushPrivateKey,
+			cfg.PushSubscriber,
+			logger,
+		)
+		if err != nil {
+			return fmt.Errorf("configure push dispatcher: %w", err)
+		}
+
+		pushCtx, stopPush := context.WithCancel(ctx)
+		pushDone := make(chan struct{})
+
+		go func() {
+			defer close(pushDone)
+
+			rabbitmq.RunPush(
+				pushCtx,
+				cfg.AMQPURL,
+				dispatcher.Deliver,
+				logger,
+			)
+		}()
+
+		defer func() {
+			stopPush()
+			<-pushDone
+		}()
+	}
+
 	handler, err := httpapi.NewRouter(httpapi.Dependencies{
 		Logger:        logger,
 		Database:      pool,
@@ -177,6 +230,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		WebSocket:     socketHandler,
 		Users:         profileService,
 		Attachments:   attachmentService,
+		Notifications: notificationService,
 	})
 	if err != nil {
 		return fmt.Errorf("create HTTP router: %w", err)

@@ -29,6 +29,27 @@ func TestMessengerRouter(t *testing.T) {
 	equal(t, api.call(account{}, http.MethodGet, "/healthz", nil, http.StatusOK)["status"], "ok")
 }
 
+func TestAssetsRevalidate(t *testing.T) {
+	t.Chdir("../..")
+	router := newTestRouter(t, httpapi.Dependencies{})
+	path := "/assets/style.css"
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+	equal(t, response.Code, http.StatusOK)
+	equal(t, response.Header().Get("Cache-Control"), "no-cache")
+
+	modified := response.Header().Get("Last-Modified")
+	if modified == "" {
+		t.Fatal("asset has no Last-Modified header")
+	}
+	request := httptest.NewRequest(http.MethodGet, path, nil)
+	request.Header.Set("If-Modified-Since", modified)
+	response = httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	equal(t, response.Code, http.StatusNotModified)
+	equal(t, response.Header().Get("Cache-Control"), "no-cache")
+}
+
 type pingFunc func(context.Context) error
 
 func (ping pingFunc) Ping(ctx context.Context) error {

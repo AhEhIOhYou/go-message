@@ -33,21 +33,72 @@ export async function attempt(control, errorID, action) {
 
 export function trackViewport() {
   const viewport = window.visualViewport;
-  if (!viewport) return;
+  const keyboard = navigator.virtualKeyboard;
+  const root = document.documentElement;
+  const touch = window.matchMedia("(any-pointer: coarse)").matches || navigator.maxTouchPoints > 0;
+  const phone = touch && Math.min(window.screen.width, window.screen.height) <= 500;
+  if (touch && keyboard) {
+    try {
+      keyboard.overlaysContent = true;
+    } catch {
+    }
+  }
   let frame = 0;
+  let focusInterval;
+  let settleTimer;
+  let previousHeight;
+  let previousTop;
+
+  const isEditing = () => document.activeElement?.matches("input, textarea, [contenteditable=true]");
   const update = () => {
     frame = 0;
-    if (viewport.height <= 0 || Math.abs(viewport.scale - 1) > 0.01) return;
-    const root = document.documentElement;
-    root.style.setProperty("--visible-height", viewport.height + "px");
-    root.style.setProperty("--visible-top", viewport.offsetTop + "px");
-    root.toggleAttribute("data-short-viewport", viewport.height < 300);
+    root.toggleAttribute("data-compact-layout", window.innerWidth <= 680 || phone);
+    const layoutHeight = window.innerHeight || root.clientHeight;
+    const useVisual = viewport?.height > 0 && (Math.abs(viewport.scale - 1) < 0.01 || isEditing());
+    const top = useVisual ? Math.max(0, viewport.offsetTop) : 0;
+    let height = useVisual ? Math.min(viewport.height, layoutHeight - top) : layoutHeight;
+
+    const rect = keyboard?.boundingRect;
+    if (rect?.height > 0 && rect.top < top + height && rect.bottom > top) {
+      height = Math.min(height, rect.top - top);
+    }
+
+    if (height <= 0) return;
+    if (height === previousHeight && top === previousTop) return;
+    previousHeight = height;
+    previousTop = top;
+    root.style.setProperty("--visible-height", height + "px");
+    root.style.setProperty("--visible-top", top + "px");
+    root.toggleAttribute("data-short-viewport", height < 300);
+
+    const field = document.activeElement;
+    const composer = field?.closest(".composer");
+    if (composer && isEditing()) {
+      const fieldBounds = field.getBoundingClientRect();
+      const composerBounds = composer.getBoundingClientRect();
+      if (fieldBounds.bottom > composerBounds.bottom) composer.scrollTop += fieldBounds.bottom - composerBounds.bottom;
+    }
   };
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(update);
   };
-  viewport.addEventListener("resize", schedule);
-  viewport.addEventListener("scroll", schedule);
+
+  function trackFocus() {
+    clearInterval(focusInterval);
+    clearTimeout(settleTimer);
+    schedule();
+    settleTimer = setTimeout(schedule, 750);
+    if (touch && isEditing() && !document.hidden) focusInterval = setInterval(schedule, 150);
+  }
+
+  viewport?.addEventListener("resize", schedule);
+  viewport?.addEventListener("scroll", schedule);
+  keyboard?.addEventListener("geometrychange", schedule);
+  window.addEventListener("resize", schedule);
+  window.addEventListener("orientationchange", trackFocus);
   window.addEventListener("pageshow", schedule);
+  document.addEventListener("focusin", trackFocus);
+  document.addEventListener("focusout", trackFocus);
+  document.addEventListener("visibilitychange", trackFocus);
   update();
 }

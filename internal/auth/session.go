@@ -45,7 +45,7 @@ func (s *Sessions) Start(ctx context.Context, userID string) (Refresh, error) {
 }
 
 func (s *Sessions) Refresh(ctx context.Context, token string) (Refresh, error) {
-	previous, ok := refreshHash(token)
+	previous, ok := HashRefreshToken(token)
 	if !ok {
 		return Refresh{}, ErrInvalidSession
 	}
@@ -58,7 +58,7 @@ func (s *Sessions) Refresh(ctx context.Context, token string) (Refresh, error) {
 }
 
 func (s *Sessions) End(ctx context.Context, token string) error {
-	hash, ok := refreshHash(token)
+	hash, ok := HashRefreshToken(token)
 	if !ok {
 		return nil
 	}
@@ -71,7 +71,7 @@ func newRefreshToken() (string, [sha256.Size]byte) {
 	return base64.RawURLEncoding.EncodeToString(secret[:]), sha256.Sum256(secret[:])
 }
 
-func refreshHash(token string) ([sha256.Size]byte, bool) {
+func HashRefreshToken(token string) ([sha256.Size]byte, bool) {
 	var secret [32]byte
 	if len(token) != base64.RawURLEncoding.EncodedLen(len(secret)) {
 		return [sha256.Size]byte{}, false

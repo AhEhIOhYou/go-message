@@ -60,7 +60,7 @@ const messageColumns = `
 `
 
 type Repository struct {
-	pool *pgxpool.Pool
+	pool      *pgxpool.Pool
 	useOutbox bool
 }
 

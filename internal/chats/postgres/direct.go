@@ -110,11 +110,13 @@ func (r *Repository) GetOrCreateDirect(
 	}
 
 	_, err = tx.Exec(ctx, `
-		INSERT INTO chat_members (chat_id, user_id, role)
-		VALUES
-			($1::uuid, $2::uuid, 'member'),
-			($1::uuid, $3::uuid, 'member')
-		ON CONFLICT (chat_id, user_id) DO NOTHING
+		INSERT INTO chat_members (chat_id, user_id, role, direct_opened)
+		SELECT $1::uuid, participant.user_id, 'member', participant.user_id = $2::uuid
+		FROM (VALUES ($2::uuid), ($3::uuid)) AS participant(user_id)
+		ORDER BY participant.user_id
+		ON CONFLICT (chat_id, user_id) DO UPDATE
+		SET direct_opened = true
+		WHERE EXCLUDED.direct_opened AND NOT chat_members.direct_opened
 	`, chat.ID, creatorID, peerID)
 	if err != nil {
 		return chats.Chat{}, fmt.Errorf("add direct participants: %w", err)

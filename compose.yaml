@@ -15,5 +15,22 @@ services:
       timeout: 3s
       retries: 10
 
+  rabbitmq:
+    image: rabbitmq:4.4.2-alpine
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: messenger
+      RABBITMQ_DEFAULT_PASS: messenger
+    ports:
+      - "127.0.0.1:5673:5672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
+      interval: 3s
+      timeout: 2s
+      retries: 15
+
 volumes:
   postgres_data:
+  rabbitmq_data:

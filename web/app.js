@@ -1,8 +1,9 @@
 import { messagePage, request } from "./api.js";
-import { setupAttachments } from "./chat-attachments.js";
+import { setupAttachments } from "./chat-attachments.js?v=202612211401";
 import { createChatClient } from "./chat-client.js";
 import { setupChatDialogs } from "./chat-dialogs.js";
-import { attempt, button, element, showError, trackViewport } from "./dom.js";
+import { attempt, button, element, showError, trackViewport } from "./dom.js?v=202612211401";
+import { setupPush } from "./push.js";
 
 trackViewport();
 
@@ -22,6 +23,10 @@ const reactions = {
 };
 let session = null;
 let sessionGeneration = 0;
+const push = setupPush({
+  api,
+  getSession: () => session
+});
 const authEvents = typeof BroadcastChannel === "function" ? new BroadcastChannel("messenger-auth") : null;
 let authMode = "login";
 let chats = [];
@@ -140,7 +145,11 @@ function renderChats() {
 }
 
 function renderMute(chat) {
-  $("#mute").setAttribute("aria-pressed", String(Boolean(chat.muted)));
+  const control = $("#mute");
+  control.setAttribute("aria-pressed", String(Boolean(chat.muted)));
+  control.title = chat.muted ? "Включить уведомления" : "Отключить уведомления";
+  control.querySelector(".bell-active")?.toggleAttribute("hidden", Boolean(chat.muted));
+  control.querySelector(".bell-muted")?.toggleAttribute("hidden", !chat.muted);
 }
 
 function renderChatHeader(chat) {
@@ -229,6 +238,7 @@ function signOut(message = "") {
   authForm.elements.password.value = "";
   $("#chat-filter").value = "";
   showError("#auth-error", message);
+  push.clear();
 }
 
 authEvents?.addEventListener("message", () => signOut());
@@ -252,6 +262,7 @@ async function openWorkspace() {
   $("#username-step").hidden = true;
   workspace.hidden = false;
   showProfile();
+  void push.prepare(session);
   clearInterval(pollTimer);
   pollTimer = setInterval(refreshChats, 15000);
   await refreshChats();
@@ -327,12 +338,14 @@ async function restoreSession() {
     if (error.status !== 401 && generation === sessionGeneration) showError("#auth-error", error);
   } finally {
     submit.disabled = false;
+    if (generation === sessionGeneration && !session) $("#auth").hidden = false;
   }
 }
 $("#chat-filter").oninput = renderChats;
 $("#new-chat").onclick = dialogs.openNew;
 $("#members").onclick = dialogs.openMembers;
 $("#back").onclick = closeConversation;
+$("#close-chat").onclick = closeConversation;
 
 $("#profile").onclick = () => {
   profileForm.elements.username.value = session.profile.username || "";
@@ -405,7 +418,7 @@ profileForm.onsubmit = event => submitUsername(event, "#profile-error", async ()
 });
 
 function closeConversation() {
-  clearTimeout(readTimer);
+  cancelScheduledRead();
   const old = selection;
   selection = null;
   old?.filesController.abort();
@@ -562,8 +575,8 @@ function reactionButton(current, message, kind, summary, action) {
   return control;
 }
 
-function messageMore(id) {
-  return timeline.querySelector('[data-message-id="' + CSS.escape(id) + '"] .message-more');
+function messageControl(id, selector = ".message-more") {
+  return timeline.querySelector('[data-message-id="' + CSS.escape(id) + '"] ' + selector);
 }
 
 messageActionsDialog.addEventListener("close", () => {
@@ -571,9 +584,18 @@ messageActionsDialog.addEventListener("close", () => {
   const target = messageActionTarget;
   messageActionTarget = null;
   if (target && selection === target.current && document.activeElement === document.body) {
-    messageMore(target.id)?.focus({ preventScroll: true });
+    messageControl(target.id)?.focus({ preventScroll: true });
   }
 });
+
+function replyToMessage(current, message) {
+  if (selection !== current || current.uploading || current.client.getState().state === "blocked") return;
+  const latest = current.client.getState().messages.find(item => item.id === message.id) || message;
+  if (latest.deleted_at) return;
+  current.replyDraft = latest;
+  renderReplyDraft();
+  $("#send-form textarea").focus({ preventScroll: true });
+}
 
 function openMessageActions(current, message, own, delivery) {
   messageActionTarget = { current, id: message.id };
@@ -590,14 +612,8 @@ function openMessageActions(current, message, own, delivery) {
     reactionButton(current, message, kind, message.reactions?.find(item => item.kind === kind),
       action(item => setReaction(current, item, kind)))
   ));
-  const reply = button("Ответить", action(item => {
-    current.replyDraft = item;
-    renderReplyDraft();
-    $("#send-form textarea").focus({ preventScroll: true });
-  }));
-  reply.disabled = current.uploading;
   const actions = $("#message-actions");
-  actions.replaceChildren(reply);
+  actions.replaceChildren();
   if (own) {
     if (message.body) actions.append(button("Изменить", action(openEdit)));
     actions.append(button("Удалить", action(removeMessage), "quiet danger"));
@@ -669,11 +685,18 @@ function renderMessage(message, state, known) {
   entry.append(meta);
 
   if (!message.deleted_at) {
+    const reply = button("↩", () => replyToMessage(current, message), "quiet icon-button message-reply");
+    reply.setAttribute("aria-label", "Ответить");
+    reply.title = "Ответить";
+    reply.disabled = current.uploading || state.state === "blocked";
     const more = button("⋯", () => openMessageActions(current, message, own, delivery), "quiet icon-button message-more");
     more.setAttribute("aria-label", "Действия с сообщением");
     more.setAttribute("aria-haspopup", "dialog");
     more.title = "Действия с сообщением";
-    row.append(more);
+    const controls = element("div", "message-controls");
+    controls.append(reply, more);
+    if (own) row.prepend(controls);
+    else row.append(controls);
   }
   return row;
 }
@@ -684,8 +707,11 @@ function renderConversation(state = selection?.client.getState()) {
   $("#chat-status").textContent = statuses[state.state] || "";
   renderComposer(state);
   const list = $("#message-list");
-  const focusedMessage = document.activeElement?.matches(".message-more")
-    ? document.activeElement.closest("[data-message-id]").dataset.messageId : null;
+  const focusedControl = document.activeElement?.matches(".message-more, .message-reply")
+    ? {
+      id: document.activeElement.closest("[data-message-id]").dataset.messageId,
+      selector: document.activeElement.matches(".message-reply") ? ".message-reply" : ".message-more"
+    } : null;
   const previousHeight = timeline.scrollHeight;
   const previousTop = timeline.scrollTop;
   const known = new Map(state.messages.map(message => [message.id, message]));
@@ -721,20 +747,28 @@ function renderConversation(state = selection?.client.getState()) {
     if (selection.follow) timeline.scrollTop = timeline.scrollHeight;
     else if (selection.prepending) timeline.scrollTop = previousTop + timeline.scrollHeight - previousHeight;
   }
-  if (focusedMessage) messageMore(focusedMessage)?.focus({ preventScroll: true });
+  if (focusedControl) messageControl(focusedControl.id, focusedControl.selector)?.focus({ preventScroll: true });
   scheduleRead(state);
+}
+
+function cancelScheduledRead() {
+  clearTimeout(readTimer);
+  readTimer = undefined;
 }
 
 function scheduleRead(state = selection?.client.getState()) {
   if (!selection || search || document.hidden || !document.hasFocus() ||
-      state.state !== "ready" || !selection.follow || selection.reading) return;
+      state.state !== "ready" || !selection.follow || selection.reading || readTimer !== undefined) return;
   const latest = state.messages.at(-1);
   const myID = session.profile.id;
   if (!latest || latest.seq <= (state.reads.get(myID) || 0)) return;
-  clearTimeout(readTimer);
   const current = selection;
   readTimer = setTimeout(async () => {
+    readTimer = undefined;
     if (selection !== current || search || !current.follow || document.hidden || !document.hasFocus()) return;
+    const currentState = current.client.getState();
+    const latest = currentState.messages.at(-1);
+    if (currentState.state !== "ready" || !latest || latest.seq <= (currentState.reads.get(myID) || 0)) return;
     current.reading = true;
     try {
       const { last_read_seq } = await api("/chats/" + current.chat.id + "/read", {
@@ -774,6 +808,9 @@ function renderComposer(state = selection?.client.getState()) {
   const send = $("#send");
   $("#send-form").elements.body.readOnly = uploading || blocked;
   $("#reply-cancel").disabled = uploading;
+  for (const reply of timeline.querySelectorAll(".message-reply")) {
+    reply.disabled = uploading || blocked;
+  }
   send.disabled = uploading || blocked;
   send.textContent = uploading ? "…" : "↑";
   send.title = uploading ? "Загрузка вложений" : "Отправить";
@@ -856,7 +893,7 @@ $("#search-form").onsubmit = event => {
 
 function closeSearch(render = true) {
   searchRequest?.abort();
-  clearTimeout(readTimer);
+  cancelScheduledRead();
   search = null;
   $("#search-form").hidden = true;
   $("#search-form").reset();
@@ -867,7 +904,7 @@ function closeSearch(render = true) {
 async function findMessages(query, more = false) {
   const chatID = selection.chat.id;
   searchRequest?.abort();
-  clearTimeout(readTimer);
+  cancelScheduledRead();
   searchRequest = new AbortController();
   const { signal } = searchRequest;
   if (!more) {

@@ -2,13 +2,15 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <title>Мессенджер</title>
-  <link rel="stylesheet" href="/assets/style.css">
-  <script type="module" src="/assets/app.js"></script>
+  <link rel="stylesheet" href="/assets/style.css?v=202612211401">
+  <script type="module" src="/assets/app.js?v=202612211401"></script>
+  <link rel="manifest" href="/assets/manifest.webmanifest">
+  <meta name="theme-color" content="#ffffff">
 </head>
 <body>
-  <main id="auth" class="auth">
+  <main id="auth" class="auth" hidden>
     <form id="auth-form" class="auth-form">
       <h1>Мессенджер</h1>
       <div class="auth-tabs" role="group" aria-label="Аккаунт">
@@ -57,15 +59,33 @@
     <section id="chat-empty" class="empty" aria-label="Переписка">Выберите чат</section>
     <section id="conversation" class="conversation" aria-label="Переписка" hidden>
       <header class="chat-header">
-        <button id="back" class="quiet back" type="button" aria-label="К чатам">‹</button>
+        <button id="back" class="quiet icon-button back" type="button" aria-label="К чатам" title="К чатам">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+        </button>
         <div class="chat-heading">
           <h2 id="chat-title"></h2>
           <p id="chat-status" aria-live="polite"></p>
         </div>
         <div class="chat-tools">
-          <button id="search-toggle" class="quiet" type="button" aria-expanded="false" aria-controls="search-form">Поиск</button>
-          <button id="members" class="quiet" type="button" hidden>Участники</button>
-          <button id="mute" class="quiet" type="button" aria-pressed="false">Без уведомлений</button>
+          <button id="search-toggle" class="quiet chat-tool" type="button" aria-label="Поиск по сообщениям" title="Поиск по сообщениям" aria-expanded="false" aria-controls="search-form">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4 4"/></svg>
+          </button>
+          <button id="members" class="quiet chat-tool" type="button" aria-label="Участники" title="Участники" hidden>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="9" cy="8" r="3.1"/><path d="M3 19v-1a6 6 0 0 1 12 0v1M16 5.2a3.1 3.1 0 0 1 0 5.6M17 13a5 5 0 0 1 4 5v1"/>
+            </svg>
+          </button>
+          <button id="mute" class="quiet chat-tool" type="button" aria-label="Без уведомлений" title="Отключить уведомления" aria-pressed="false">
+            <svg class="bell-active" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 8a6 6 0 0 0-12 0c0 6-2 7-2 9h16c0-2-2-3-2-9M10 21h4"/>
+            </svg>
+            <svg class="bell-muted" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+              <path d="M10 21h4M6.5 6.5A6 6 0 0 0 6 8c0 6-2 7-2 9h12M9.8 2.4A6 6 0 0 1 18 8c0 2.8.4 4.5 1 5.5M3 3l18 18"/>
+            </svg>
+          </button>
+          <button id="close-chat" class="quiet chat-tool" type="button" aria-label="Закрыть чат" title="Закрыть чат">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+          </button>
         </div>
       </header>
       <form id="search-form" class="search-bar" hidden>
@@ -140,6 +160,15 @@
       <p class="error" id="profile-error" role="alert"></p>
       <div class="dialog-actions"><button type="submit" class="primary">Сохранить</button><button type="submit" class="quiet" formmethod="dialog" formnovalidate>Отмена</button></div>
     </form>
+    <div id="push-settings" hidden>
+      <button id="push-enable" type="button">
+        Включить уведомления
+      </button>
+      <button id="push-disable" type="button" hidden>
+        Отключить уведомления
+      </button>
+      <p id="push-error" class="error" role="alert"></p>
+    </div>
   </dialog>
 
   <dialog id="edit-dialog" aria-labelledby="edit-title">
