@@ -12,8 +12,8 @@ func TestMessagePayload(t *testing.T) {
 		body string
 		want string
 	}{
-		{"text", "test text!", "test"},
-		{"attachment", "", "att"},
+		{"text", "test text!", "test text!"},
+		{"attachment", "", "Вложение"},
 		{"long unicode", strings.Repeat("😀", 250), strings.Repeat("😀", 240) + "…"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
